@@ -2,6 +2,7 @@
 // friendly word meanings, chain practice, spaced review, full recital and recordings for Dad.
 import { speak, sb, state, esc, P, today, addDays, localDay, render, toast, run, loadAll } from './core.js';
 import { ic } from './icons.js';
+import { say, stopVoice } from './voice.js';
 
 const REVIEW = [1, 2, 4, 7, 14, 30];             // days between reviews of a learned part / the whole text
 const LEVELS = ['Listen & read', 'Some words hidden', 'Half hidden', 'First letters', 'By heart'];
@@ -108,7 +109,11 @@ export function memoView() {
         ${cs.map((c, i) => { const p = prog(m, i); return `<div class="row" style="gap:10px;align-items:flex-start"><span class="tag ${p.lv >= DONE ? 'teal' : p.lv > 0 ? 'primary' : ''}" style="flex-shrink:0;min-width:34px;justify-content:center">${i + 1}</span>
           <span class="grow col tight wrap-any"><span class="small" dir="auto">${esc(c.t.length > 70 ? c.t.slice(0, 68) + '…' : c.t)}</span>
           <span class="row" style="gap:3px" aria-label="Step ${Math.min(DONE, p.lv || 0)} of ${DONE}">${[1, 2, 3, 4, 5].map(k => `<i style="width:14px;height:6px;border-radius:3px;background:${(p.lv || 0) >= k ? (p.lv >= DONE ? 'var(--teal)' : 'var(--primary)') : 'var(--soft)'}"></i>`).join('')}</span></span>
-          <button class="icon-btn" style="background:var(--soft);width:34px;height:34px;flex-shrink:0" data-act="memoSpeak" data-c="${i}" aria-label="Listen to part ${i + 1}">🔊</button></div>`; }).join('')}
+          ${(m.dad_audio || {})[i] ? `<span class="tag" style="flex-shrink:0" title="${esc(P())}'s voice">👨</span>` : ''}
+          <button class="icon-btn" style="background:var(--soft);width:34px;height:34px;flex-shrink:0" data-act="memoSpeak" data-c="${i}" aria-label="Listen to part ${i + 1}">🔊</button>
+          ${isParent() ? (ui().rec?.on && ui().rec.target?.part === i ? `<button class="btn sm" style="background:var(--rose);color:#fff;flex-shrink:0" data-act="memoRecStop">⏹ <span id="rec-time">0:00</span></button>`
+            : `<button class="icon-btn" style="background:var(--soft);width:34px;height:34px;flex-shrink:0" data-act="memoDadRec" data-c="${i}" aria-label="Record part ${i + 1} in your voice" ${ui().rec?.on ? 'disabled' : ''}>🎙️</button>${(m.dad_audio || {})[i] ? `<button class="icon-btn" style="background:var(--soft);width:34px;height:34px;flex-shrink:0" data-act="memoDadDel" data-c="${i}" aria-label="Remove your recording of part ${i + 1}">${ic.close(14)}</button>` : ''}`) : ''}</div>`; }).join('')}
+        ${isParent() ? `<span class="tiny muted">🎙️ Record a part in your own voice: ${esc(state.d.profiles?.find(p => p.role === 'child')?.display_name || 'Taym')} will hear you instead of the computer voice. Tap ⏹ when done.</span>` : ''}
         ${learnedCount(m) === cs.length && !t.recite ? `<button class="btn ghost" data-act="memoRecite">🎤 Say it all again (practice)</button>` : ''}
       </section>`;
   }
@@ -227,7 +232,7 @@ function recordTab(m) {
 
 // ───────── recording ─────────
 let rec = null, chunksRec = [], recTimer = null;
-async function startRec() {
+async function startRec(target = 'recite') {
   const u = ui();
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -237,13 +242,27 @@ async function startRec() {
     rec.onstop = () => {
       stream.getTracks().forEach(t => t.stop());
       const blob = new Blob(chunksRec, { type: rec.mimeType || mime || 'audio/webm' });
+      clearInterval(recTimer);
+      if (u.rec?.target?.part != null) { const part = u.rec.target.part; u.rec = null; saveDadPart(part, blob); return; }
       if (u.rec?.url) URL.revokeObjectURL(u.rec.url);
       u.rec = { blob, url: URL.createObjectURL(blob), seconds: Math.round((Date.now() - u.rec.start) / 1000), on: false, mime: blob.type };
-      clearInterval(recTimer); render();
+      render();
     };
-    rec.start(); u.rec = { on: true, start: Date.now() }; render();
+    rec.start(); u.rec = { on: true, start: Date.now(), target }; render();
     recTimer = setInterval(() => { const el = document.getElementById('rec-time'); if (el && u.rec?.on) { const s = Math.round((Date.now() - u.rec.start) / 1000); el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; } if (u.rec?.on && Date.now() - u.rec.start > 10 * 60000) rec.stop(); }, 500);
   } catch { toast('Allow the microphone to record'); }
+}
+async function saveDadPart(i, blob) {
+  const m = memo(ui().memoId); if (!m) return;
+  const ext = /mp4|aac/.test(blob.type) ? 'm4a' : 'webm';
+  const path = `${state.profile.family_id}/${m.id}/dad-${i}-${Date.now()}.${ext}`;
+  const up = await sb.storage.from('recitations').upload(path, blob, { contentType: blob.type || 'audio/webm' });
+  if (up.error) { toast('Could not save your recording'); return render(); }
+  const old = (m.dad_audio || {})[i];
+  m.dad_audio = { ...(m.dad_audio || {}), [i]: path };
+  await sb.from('memo_texts').update({ dad_audio: m.dad_audio }).eq('id', m.id);
+  if (old) sb.storage.from('recitations').remove([old]).then(() => {}, () => {});
+  toast(`Part ${i + 1} saved in your voice 🎙️`); await reload();
 }
 async function saveRec(missed = 0) {
   const u = ui(); const m = memo(u.memoId); if (!u.rec?.blob || !m) return;
@@ -268,13 +287,13 @@ export const memoActions = {
   memoTab: el => { ui().mtab = el.dataset.v; ui().word = null; render(); if (el.dataset.v === 'record' && isParent()) memoActions.memoLoadRecs(); },
   memoWord: el => { ui().word = { m: ui().memoId, c: +el.dataset.c, k: +el.dataset.k }; render(); },
   memoWordClose: () => { ui().word = null; render(); },
-  memoSpeak: el => { const m = memo(ui().memoId); const c = m?.chunks[+el.dataset.c]; if (c) speak(c.t, LANG[m.language] || 'en-US'); },
-  memoSpeakWord: el => { const m = memo(ui().memoId); const w = m?.chunks[+el.dataset.c]?.words?.[+el.dataset.k]; if (w) speak(w.w, LANG[m.language] || 'en-US', 0.75); },
-  memoSpeakText: el => { const m = memo(ui().memoId); if (!m) return; if (el.dataset.what === 'explain') speak(m.explain || '', LANG[m.language] || 'en-US', 0.9); else speak(m.chunks.map(c => c.t).join('\n'), LANG[m.language] || 'en-US'); },
+  memoSpeak: el => { const m = memo(ui().memoId); const i = +el.dataset.c; const c = m?.chunks[i]; if (c) say(c.v || c.t, m.language || 'en', { dad: (m.dad_audio || {})[i] }); },
+  memoSpeakWord: el => { const m = memo(ui().memoId); const w = m?.chunks[+el.dataset.c]?.words?.[+el.dataset.k]; if (w) say(w.w, m.language || 'en', { slow: true }); },
+  memoSpeakText: el => { const m = memo(ui().memoId); if (!m) return; if (el.dataset.what === 'explain') say(m.explain || '', m.language || 'en'); else say(m.chunks.map(c => c.v || c.t).join('\n'), m.language || 'en'); },
   memoStart: () => { const u = ui(); const m = memo(u.memoId); u.ms = buildSession(m); u.view = 'mpractice'; render(); window.scrollTo(0, 0); },
   memoRecite: () => { const u = ui(); u.ms = { q: [{ type: 'recite' }], done: 0, steps: 0, learned: 0, misses: {}, peek: [], reveal: false }; u.view = 'mpractice'; render(); window.scrollTo(0, 0); },
   memoGoOn: () => { ui().ms.brk = false; render(); },
-  memoFinish: () => { const u = ui(); u.view = 'memo'; u.ms = null; try { speechSynthesis.cancel(); } catch {} render(); window.scrollTo(0, 0); },
+  memoFinish: () => { const u = ui(); u.view = 'memo'; u.ms = null; stopVoice(); render(); window.scrollTo(0, 0); },
   memoPeek: el => { const s = ui().ms; if (!s || s.reveal) return; s.peek.push(+el.dataset.w); s.peeked = true; render(); },
   memoCheck: () => { const s = ui().ms; s.reveal = true; render(); },
   memoMiss: el => { const r = ui().ms.rc; const i = +el.dataset.c; r.missed = r.missed.includes(i) ? r.missed.filter(x => x !== i) : [...r.missed, i]; render(); },
@@ -327,6 +346,13 @@ export const memoActions = {
     render(); window.scrollTo(0, 0); loadAll().then(render);
   },
   memoRecStart: () => startRec(),
+  memoDadRec: el => startRec({ part: +el.dataset.c }),
+  async memoDadDel(el) {
+    const m = memo(ui().memoId); const i = +el.dataset.c; const path = (m.dad_audio || {})[i]; if (!path) return;
+    const d = { ...(m.dad_audio || {}) }; delete d[i]; m.dad_audio = d;
+    await run(sb.from('memo_texts').update({ dad_audio: d }).eq('id', m.id), 'Recording removed');
+    sb.storage.from('recitations').remove([path]).then(() => {}, () => {}); await reload();
+  },
   memoRecStop: () => { try { rec?.stop(); } catch {} },
   async memoRecSave() { await saveRec(0); await reload(); },
   async memoLoadRecs() {

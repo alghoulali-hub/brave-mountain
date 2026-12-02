@@ -1,6 +1,7 @@
 // Study Pack: photo of a book page → lesson pack (summary, key points, flashcards, quiz) + spaced review.
 import { speak, sb, state, esc, kid, P, today, addDays, localDay, render, toast, run, loadAll } from './core.js';
 import { ic } from './icons.js';
+import { say, voiceSheet } from './voice.js';
 import { memoListSection, memoView, memoPractice, memoDueCount, memoSummaryLine } from './memorize.js';
 
 const INTERVAL = [0, 1, 2, 4, 7, 14];          // days until the card comes back, by box
@@ -42,8 +43,8 @@ export function studyView(inParent = false) {
   const back = isParent() ? 'today' : 'focus';
   const views = { list, new: newPack, pack: packView, review, quiz, memo: memoView, mpractice: memoPractice };
   const inner = (views[u.view] || list)();
-  const top = `<header class="row between"><div class="row"><button class="icon-btn" data-act="${u.view === 'list' ? 'tab' : 'studyBack'}" data-tab="${back}" aria-label="Back">${ic.back()}</button><span class="h1">${u.view === 'review' ? 'Review' : u.view === 'new' ? 'New lesson' : u.view === 'memo' || u.view === 'mpractice' ? 'Learn by heart' : 'Study'}</span></div>${timerPill()}</header>`;
-  return inParent ? top + inner : `<div class="screen">${top}${inner}</div>`;
+  const top = `<header class="row between"><div class="row"><button class="icon-btn" data-act="${u.view === 'list' ? 'tab' : 'studyBack'}" data-tab="${back}" aria-label="Back">${ic.back()}</button><span class="h1">${u.view === 'review' ? 'Review' : u.view === 'new' ? 'New lesson' : u.view === 'memo' || u.view === 'mpractice' ? 'Learn by heart' : 'Study'}</span></div><span class="row" style="gap:8px">${timerPill()}<button class="icon-btn" style="background:var(--soft)" data-act="voiceOpen" aria-label="Choose the reading voice">🗣️</button></span></header>`;
+  return inParent ? top + inner + voiceSheet() : `<div class="screen">${top}${inner}${voiceSheet()}</div>`;
 }
 
 // ───────── list ─────────
@@ -267,8 +268,8 @@ export const studyActions = {
     render();
     await sb.from('study_cards').update({ box, due: next, reviews: c.reviews, knew: c.knew, last_review: c.last_review }).eq('id', id);
   },
-  studySpeakCard: () => { const r = ui().rev; const c = r && cards().find(x => x.id === r.queue[0]); if (c) speak(r.flipped ? c.a : c.q, LANG[pack(c.pack_id)?.language] || 'en-US'); },
-  studySpeak: el => { const p = pack(ui().packId); if (!p) return; const t = el.dataset.what === 'summary' ? p.summary : el.dataset.what === 'points' ? (p.key_points || []).join('. ') : p.source_text; speak(t || '', LANG[p.language] || 'en-US'); },
+  studySpeakCard: () => { const r = ui().rev; const c = r && cards().find(x => x.id === r.queue[0]); if (c) say(r.flipped ? c.a : c.q, pack(c.pack_id)?.language || 'en'); },
+  studySpeak: el => { const p = pack(ui().packId); if (!p) return; const t = el.dataset.what === 'summary' ? p.summary : el.dataset.what === 'points' ? (p.key_points || []).join('. ') : p.source_text; say(t || '', p.language || 'en'); },
   studyQuiz: () => { const u = ui(); if (!(pack(u.packId)?.quiz || []).length) return toast('No quiz for this lesson'); u.qz = { packId: u.packId, i: 0, score: 0, pick: null }; u.view = 'quiz'; render(); window.scrollTo(0, 0); },
   async studyPick(el) {
     const z = ui().qz; const q = pack(z.packId).quiz[z.i]; if (z.pick != null) return;

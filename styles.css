@@ -191,3 +191,5 @@ textarea.input { min-height: 96px; resize: vertical; }
 .sheet-bg { position: fixed; inset: 0; background: rgba(27,37,89,.35); z-index: 60; }
 .sheet { position: fixed; left: 12px; right: 12px; bottom: calc(16px + var(--safe-bottom, 0px)); z-index: 61; max-width: 520px; margin: 0 auto; box-shadow: 0 10px 40px rgba(27,37,89,.25); }
 details > summary { list-style: none; } details > summary::-webkit-details-summary { display: none; }
+.mw.plain { text-decoration: none; color: inherit; }
+.mw.plain:active { background: var(--primary-soft, #E4E8FB); border-radius: 6px; }

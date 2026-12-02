@@ -18,6 +18,10 @@ const prog = (m, i) => (m.progress || {})[i] || { lv: 0 };
 const DONE = 5; // levels 0–4 are steps; 5 = learned by heart
 const learnedCount = m => (m.chunks || []).filter((_, i) => prog(m, i).lv >= DONE).length;
 export const memoPct = m => { const n = (m.chunks || []).length; return n ? Math.round(100 * (m.chunks.reduce((s, _, i) => s + Math.min(DONE, prog(m, i).lv || 0), 0)) / (DONE * n)) : 0; };
+const STRIP = t => String(t || '').replace(/[ً-ْٓ-ٰٕـ]/g, '');
+const fullOn = m => { try { return localStorage.getItem('brave-full-tashkeel-' + m.id) !== '0'; } catch { return true; } };
+// what Taym sees: the fully vowelled copy for Arabic (unless he switched to the book version)
+const dt = (m, c) => (m.language === 'ar' && fullOn(m) && c.v) ? c.v : c.t;
 const fmtD = d => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 const daysTo = d => Math.round((new Date(d + 'T12:00:00') - new Date(today() + 'T12:00:00')) / 864e5);
 const bar = (v, color = 'var(--primary)') => `<div style="height:10px;border-radius:5px;background:var(--soft);overflow:hidden"><div style="height:100%;width:${v}%;background:${color};border-radius:5px"></div></div>`;
@@ -42,13 +46,20 @@ const perDay = m => { // how many new parts a session should take on, to be read
 const WORD = /^([^\p{L}\p{N}]*)([\p{L}\p{N}\p{M}'’\-]*)([\s\S]*)$/u;
 function hash(n) { let x = (n + 1) * 2654435761 % 4294967296; x ^= x >>> 13; return x; }
 function rank(count, seed) { return [...Array(count).keys()].sort((a, b) => hash(a * 31 + seed) - hash(b * 31 + seed)); }
-function marked(text, words, ci) {
-  // wrap words that have a meaning in a tappable button
-  const hits = []; (words || []).forEach((w, k) => { const at = text.indexOf(w.w); if (at >= 0 && !hits.some(h => at < h.at + h.len && h.at < at + w.w.length)) hits.push({ at, len: w.w.length, k }); });
-  hits.sort((a, b) => a.at - b.at);
-  let out = '', pos = 0;
-  hits.forEach(h => { out += esc(text.slice(pos, h.at)) + `<button class="mw" data-act="memoWord" data-c="${ci}" data-k="${h.k}">${esc(text.substr(h.at, h.len))}</button>`; pos = h.at + h.len; });
-  return (out + esc(text.slice(pos))).replace(/\n/g, '<br>');
+function marked(m, ci) {
+  const c = m.chunks[ci]; const text = dt(m, c);
+  const book = c.t.split(/\s+/).filter(Boolean);
+  const known = new Set((c.words || []).map(w => STRIP(w.w)));
+  let wi = 0;
+  return text.split(/(\s+)/).map((p, pi) => {
+    if (pi % 2 === 1) return p.includes('\n') ? '<br>' : ' ';
+    if (!p) return '';
+    const i = wi++; const [, lead, core, trail] = WORD.exec(p) || ['', '', p, ''];
+    if (!core) return esc(p);
+    const bw = book[i] ? (WORD.exec(book[i]) || [])[2] || core : core;
+    const has = known.has(STRIP(core)) || known.has(STRIP(bw)) || (c.words || []).some(w => STRIP(w.w).split(/\s+/).includes(STRIP(core)));
+    return `${esc(lead)}<button class="mw${has ? '' : ' plain'}" data-act="memoWord" data-c="${ci}" data-w="${esc(bw)}">${esc(core)}</button>${esc(trail)}`;
+  }).join('');
 }
 // level 1–4 rendering with hidden words; peeked = set of word indexes shown; reveal = show all with hidden ones highlighted
 function hidden(text, level, seed, peeked = [], reveal = false) {
@@ -107,7 +118,7 @@ export function memoView() {
       </section>
       <section class="card" style="gap:8px"><span class="h3">Your parts</span>
         ${cs.map((c, i) => { const p = prog(m, i); return `<div class="row" style="gap:10px;align-items:flex-start"><span class="tag ${p.lv >= DONE ? 'teal' : p.lv > 0 ? 'primary' : ''}" style="flex-shrink:0;min-width:34px;justify-content:center">${i + 1}</span>
-          <span class="grow col tight wrap-any"><span class="small" dir="auto">${esc(c.t.length > 70 ? c.t.slice(0, 68) + '…' : c.t)}</span>
+          <span class="grow col tight wrap-any"><span class="small" dir="auto">${esc(dt(m, c).length > 80 ? dt(m, c).slice(0, 78) + '…' : dt(m, c))}</span>
           <span class="row" style="gap:3px" aria-label="Step ${Math.min(DONE, p.lv || 0)} of ${DONE}">${[1, 2, 3, 4, 5].map(k => `<i style="width:14px;height:6px;border-radius:3px;background:${(p.lv || 0) >= k ? (p.lv >= DONE ? 'var(--teal)' : 'var(--primary)') : 'var(--soft)'}"></i>`).join('')}</span></span>
           ${(m.dad_audio || {})[i] ? `<span class="tag" style="flex-shrink:0" title="${esc(P())}'s voice">👨</span>` : ''}
           <button class="icon-btn" style="background:var(--soft);width:34px;height:34px;flex-shrink:0" data-act="memoSpeak" data-c="${i}" aria-label="Listen to part ${i + 1}">🔊</button>
@@ -120,15 +131,22 @@ export function memoView() {
   if (tab === 'meaning') body = `<section class="card" style="gap:10px"><div class="row between"><span class="h3">What it means</span><button class="btn sm ghost" data-act="memoSpeakText" data-what="explain">🔊 Listen</button></div>
       <p style="margin:0;font-size:17px;line-height:1.6" dir="auto">${esc(m.explain || '')}</p>
       ${m.explain_en ? `<p class="small muted" style="margin:0;line-height:1.5">🇬🇧 ${esc(m.explain_en)}</p>` : ''}</section>
+    ${cs.some(c => c.line) ? `<section class="card" style="gap:12px"><span class="h3">Line by line</span>
+      ${cs.map((c, i) => `<div class="col tight" style="gap:4px"><span class="bold wrap-any" dir="auto" style="font-size:17px;line-height:1.8">${i + 1}. ${esc(dt(m, c))}</span>${c.line ? `<span class="small wrap-any" dir="auto" style="line-height:1.6">💡 ${esc(c.line)}</span>` : ''}${c.line_en ? `<span class="tiny muted">🇬🇧 ${esc(c.line_en)}</span>` : ''}</div>`).join('')}</section>` : ''}
     ${cs.some(c => (c.words || []).length) ? `<section class="card" style="gap:10px"><span class="h3">Words to know</span><span class="tiny muted">Tap 🔊 to hear the word.</span>
       ${cs.flatMap((c, ci) => (c.words || []).map((w, k) => `<div class="list-item" style="align-items:flex-start;background:var(--soft)"><span class="grow col tight wrap-any" dir="auto"><span class="bold" style="font-size:18px">${esc(w.w)}</span><span class="small">${esc(w.m)}</span>${w.en ? `<span class="tiny muted">${esc(w.en)}</span>` : ''}</span>
-        <button class="icon-btn" style="background:#fff;width:36px;height:36px;flex-shrink:0" data-act="memoSpeakWord" data-c="${ci}" data-k="${k}" aria-label="Listen">🔊</button></div>`)).join('')}</section>` : ''}`;
+        <button class="icon-btn" style="background:#fff;width:36px;height:36px;flex-shrink:0" data-act="memoSpeakWord" data-c="${ci}" data-w="${esc(w.w)}" aria-label="Listen">🔊</button></div>`)).join('')}</section>` : ''}`;
   if (tab === 'text') body = `<section class="card" style="gap:10px"><div class="row between"><span class="h3">The whole text</span><button class="btn sm ghost" data-act="memoSpeakText" data-what="all">🔊 Listen</button></div>
-      ${cs.map((c, i) => `<div class="row" style="gap:10px;align-items:flex-start"><span class="tag" style="flex-shrink:0">${i + 1}</span><span class="grow wrap-any" dir="auto" style="font-size:17px;line-height:1.7">${marked(c.t, c.words, i)}</span></div>`).join('')}
-      <span class="tiny muted">Underlined words have a meaning: tap them.</span></section>`;
+      ${tashkeelToggle(m)}
+      ${cs.map((c, i) => `<div class="row" style="gap:10px;align-items:flex-start"><span class="tag" style="flex-shrink:0">${i + 1}</span><span class="grow wrap-any" dir="auto" style="font-size:18px;line-height:1.9">${marked(m, i)}</span></div>`).join('')}
+      <span class="tiny muted">Tap any word to see what it means. Underlined words are the hard ones.</span></section>`;
   if (tab === 'record') body = recordTab(m);
+  const needs = cs.some(c => !c.line) || (m.language === 'ar' && cs.some(c => !c.v));
+  const improve = m.enriching ? `<section class="card soft" style="flex-direction:row;align-items:center;gap:10px"><span class="spin">✨</span><span class="small bold">Adding full tashkeel and meanings… about a minute.</span></section>`
+    : needs ? `<section class="card soft" style="gap:8px"><span class="small bold">✨ Make this text better: ${m.language === 'ar' ? 'complete tashkeel, ' : ''}the meaning of every line and more word meanings.</span><button class="btn sm primary" data-act="memoImprove">✨ Improve this text</button></section>` : '';
   return `<section class="col tight"><span class="h2 wrap-any" dir="auto">${esc(m.title || 'By heart')}</span><span class="small muted bold">🧠 ${memoPct(m)}% · ${learnedCount(m)} of ${cs.length} parts by heart</span>${bar(memoPct(m), memoPct(m) === 100 ? 'var(--teal)' : 'var(--primary)')}</section>
     <div class="seg" style="overflow-x:auto">${tabs.map(([k, l]) => `<button data-act="memoTab" data-v="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${improve}
     ${body}
     <section class="card" style="gap:8px"><span class="small bold">📅 Test date ${isParent() ? '' : '(ask ' + esc(P()) + ')'}</span>
       <div class="row" style="gap:8px"><input class="input grow" type="date" id="mm-test" value="${m.test_date || ''}" min="${today()}" aria-label="Test date"><button class="btn sm ghost" data-act="memoTestDate">Save</button></div>
@@ -137,13 +155,16 @@ export function memoView() {
     ${wordSheet(m)}`;
 }
 
+function findWord(c, w) { const k = STRIP(w); return (c.words || []).find(x => STRIP(x.w) === k) || (c.words || []).find(x => STRIP(x.w).split(/\s+/).includes(k)); }
 function wordSheet(m) {
   const w = ui().word; if (!w || w.m !== m.id) return '';
-  const x = m.chunks[w.c]?.words?.[w.k]; if (!x) return '';
+  const c = m.chunks[w.c]; if (!c) return '';
+  const x = findWord(c, w.w);
   return `<div class="sheet-bg" data-act="memoWordClose"></div><section class="card sheet" role="dialog" aria-label="Word meaning" dir="auto">
-    <div class="row between"><span class="display" style="font-size:28px">${esc(x.w)}</span><button class="icon-btn" style="background:var(--soft)" data-act="memoWordClose" aria-label="Close">${ic.close(18)}</button></div>
-    <span style="font-size:17px;line-height:1.5">${esc(x.m)}</span>${x.en ? `<span class="small muted">🇬🇧 ${esc(x.en)}</span>` : ''}
-    <button class="btn ghost" data-act="memoSpeakWord" data-c="${w.c}" data-k="${w.k}">🔊 Listen</button></section>`;
+    <div class="row between"><span class="display" style="font-size:28px">${esc(w.d || (x ? x.w : w.w))}</span><button class="icon-btn" style="background:var(--soft)" data-act="memoWordClose" aria-label="Close">${ic.close(18)}</button></div>
+    ${x ? `<span style="font-size:17px;line-height:1.5">${esc(x.m)}</span>${x.en ? `<span class="small muted">🇬🇧 ${esc(x.en)}</span>` : ''}`
+      : w.loading ? `<span class="small muted"><span class="spin">💭</span> Finding the meaning…</span>` : `<span class="small muted">Couldn't find the meaning right now. Try again later.</span>`}
+    <button class="btn ghost" data-act="memoSpeakWord" data-c="${w.c}" data-w="${esc(x ? x.w : w.w)}">🔊 Listen</button></section>`;
 }
 
 // ───────── practice session ─────────
@@ -173,24 +194,31 @@ export function memoPractice() {
     const upto = it.upto;
     return `${top(m, s, `Link parts 1–${upto + 1}`)}
       <section class="card" style="gap:12px"><span class="tiny bold muted">SAY PARTS 1 TO ${upto + 1} TOGETHER</span>
-        <div dir="auto" style="font-size:19px;line-height:1.9">${cs.slice(0, upto + 1).map((c, i) => `<div>${hidden(c.t, 3, i + 7, [], s.reveal)}</div>`).join('')}</div>
+        <div dir="auto" style="font-size:19px;line-height:1.9">${cs.slice(0, upto + 1).map((c, i) => `<div>${hidden(dt(m, c), 3, i + 7, [], s.reveal)}</div>`).join('')}</div>
         ${gradeButtons(s)}</section>`;
   }
   const c = cs[it.i]; const p = prog(m, it.i); const lv = it.type === 'review' ? 4 : Math.min(4, p.lv || 0);
   const head = it.type === 'review' ? `Repeat part ${it.i + 1}` : `Part ${it.i + 1} · ${LEVELS[lv]}`;
   if (lv === 0) return `${top(m, s, head)}
     <section class="card" style="gap:12px"><span class="tiny bold muted">1. LISTEN · 2. READ IT OUT LOUD TWICE</span>
-      <div class="wrap-any" dir="auto" style="font-size:22px;line-height:1.8;font-weight:700">${marked(c.t, c.words, it.i)}</div>
-      ${(c.words || []).length ? `<span class="tiny muted">Tap an underlined word to see what it means.</span>` : ''}
+      <div class="wrap-any" dir="auto" style="font-size:22px;line-height:1.9;font-weight:700">${marked(m, it.i)}</div>
+      <span class="tiny muted">Tap any word to see what it means.</span>
+      ${lineMeaning(m, it.i)}
       <button class="btn ghost" data-act="memoSpeak" data-c="${it.i}">🔊 Listen</button>
       <button class="btn primary block" style="min-height:58px" data-act="memoGrade" data-v="1">✅ I read it out loud</button></section>${wordSheet(m)}`;
   return `${top(m, s, head)}
     <section class="card" style="gap:12px"><span class="tiny bold muted">${lv === 4 ? 'SAY IT BY HEART' : 'SAY IT OUT LOUD, FILL THE GAPS'}</span>
-      <div class="wrap-any" dir="auto" style="font-size:22px;line-height:2;font-weight:700">${hidden(c.t, lv, it.i * 13 + 3, s.peek, s.reveal)}</div>
+      <div class="wrap-any" dir="auto" style="font-size:22px;line-height:2;font-weight:700">${hidden(dt(m, c), lv, it.i * 13 + 3, s.peek, s.reveal)}</div>
       ${!s.reveal ? `<span class="tiny muted">Stuck? Tap a gap to peek at one word.</span>` : ''}
       ${gradeButtons(s)}
       <button class="btn ghost sm" style="align-self:center" data-act="memoSpeak" data-c="${it.i}">🔊 Listen</button></section>${wordSheet(m)}`;
 }
+function lineMeaning(m, i) {
+  const c = m.chunks[i]; if (!c.line) return '';
+  return `<div class="card soft" style="gap:4px;padding:10px 12px"><span class="tiny bold muted">💡 WHAT IT MEANS</span><span dir="auto" style="font-size:16px;line-height:1.6">${esc(c.line)}</span>${c.line_en ? `<span class="tiny muted">🇬🇧 ${esc(c.line_en)}</span>` : ''}</div>`;
+}
+const tashkeelToggle = m => m.language !== 'ar' || !(m.chunks || []).some(c => c.v) ? '' :
+  `<div class="seg" style="align-self:flex-start"><button data-act="memoTashkeel" data-v="1" class="${fullOn(m) ? 'on' : ''}">حَرَكاتٌ كامِلَة</button><button data-act="memoTashkeel" data-v="0" class="${fullOn(m) ? '' : 'on'}">Book version</button></div>`;
 const top = (m, s, label) => `<div class="row between"><span class="small bold" dir="auto">${esc(label)}</span><span class="small bold muted">${s.done} done · ${s.q.length} left</span></div>${bar(Math.round(100 * s.done / Math.max(1, s.done + s.q.length)), 'var(--teal)')}`;
 const gradeButtons = s => !s.reveal ? `<button class="btn primary block" style="min-height:58px" data-act="memoCheck">👀 Check</button>`
   : `<div class="row" style="gap:10px"><button class="btn ghost grow" style="min-height:58px" data-act="memoGrade" data-v="0">🔁 Not yet</button><button class="btn teal grow" style="min-height:58px" data-act="memoGrade" data-v="1">✅ I said it right</button></div>`;
@@ -203,11 +231,11 @@ function recitePanel(m) {
     <section class="card" style="gap:12px">
       ${!s.reveal ? `<span class="small">Say the whole text by heart. ${recBtn()}</span>
         <label class="row small bold" style="gap:8px"><input type="checkbox" data-change="memoHints" ${r.hints ? 'checked' : ''} style="width:20px;height:20px"> Show first letters as hints</label>
-        <div dir="auto" style="font-size:18px;line-height:1.9">${cs.map((c, i) => `<div>${hidden(c.t, r.hints ? 3 : 4, i + 7, [], false)}</div>`).join('')}</div>
+        <div dir="auto" style="font-size:18px;line-height:1.9">${cs.map((c, i) => `<div>${hidden(dt(m, c), r.hints ? 3 : 4, i + 7, [], false)}</div>`).join('')}</div>
         <button class="btn primary block" style="min-height:58px" data-act="memoCheck">👀 Check</button>`
       : `<span class="small bold">Tap any part you missed or mixed up:</span>
         ${cs.map((c, i) => `<button class="list-item" style="width:100%;text-align:start;border:2px solid ${r.missed.includes(i) ? 'var(--rose)' : 'transparent'};background:${r.missed.includes(i) ? '#FBE6EF' : 'var(--soft)'}" data-act="memoMiss" data-c="${i}" dir="auto">
-          <span class="tag" style="flex-shrink:0">${i + 1}</span><span class="grow wrap-any">${esc(c.t)}</span>${r.missed.includes(i) ? '🔁' : '✅'}</button>`).join('')}
+          <span class="tag" style="flex-shrink:0">${i + 1}</span><span class="grow wrap-any">${esc(dt(m, c))}</span>${r.missed.includes(i) ? '🔁' : '✅'}</button>`).join('')}
         ${u.rec?.blob ? `<audio controls src="${u.rec.url}" style="width:100%"></audio>` : ''}
         <button class="btn teal block" style="min-height:58px" data-act="memoReciteDone">${r.missed.length ? `Done: practise ${r.missed.length} part${r.missed.length === 1 ? '' : 's'} again` : '🏆 I said it all!'}</button>`}
     </section>`;
@@ -285,10 +313,26 @@ function reviewDue(m, k) { let d = addDays(today(), REVIEW[Math.min(k, REVIEW.le
 export const memoActions = {
   memoOpen: el => { Object.assign(ui(), { view: 'memo', memoId: el.dataset.m, mtab: 'practice', word: null }); render(); window.scrollTo(0, 0); },
   memoTab: el => { ui().mtab = el.dataset.v; ui().word = null; render(); if (el.dataset.v === 'record' && isParent()) memoActions.memoLoadRecs(); },
-  memoWord: el => { ui().word = { m: ui().memoId, c: +el.dataset.c, k: +el.dataset.k }; render(); },
+  async memoWord(el) {
+    const u = ui(); const m = memo(u.memoId); const ci = +el.dataset.c; const w = el.dataset.w;
+    u.word = { m: m.id, c: ci, w, d: el.textContent, loading: false }; render();
+    if (findWord(m.chunks[ci], w)) return;
+    u.word.loading = true; render();
+    const { data } = await sb.functions.invoke('study-pack', { body: { mode: 'word', memo_id: m.id, chunk: ci, word: w } });
+    if (data?.word) { m.chunks[ci].words = [...(m.chunks[ci].words || []), data.word]; }
+    if (u.word) u.word.loading = false; render();
+  },
+  memoTashkeel: el => { try { localStorage.setItem('brave-full-tashkeel-' + ui().memoId, el.dataset.v); } catch {} render(); },
+  async memoImprove() {
+    const m = memo(ui().memoId); if (!m) return;
+    m.enriching = true; render();
+    const { error } = await sb.functions.invoke('study-pack', { body: { mode: 'enrich', memo_id: m.id } });
+    if (error) { m.enriching = false; toast('Could not start. Try again.'); render(); return; }
+    toast('Improving… it updates by itself in about a minute.');
+  },
   memoWordClose: () => { ui().word = null; render(); },
   memoSpeak: el => { const m = memo(ui().memoId); const i = +el.dataset.c; const c = m?.chunks[i]; if (c) say(c.v || c.t, m.language || 'en', { dad: (m.dad_audio || {})[i] }); },
-  memoSpeakWord: el => { const m = memo(ui().memoId); const w = m?.chunks[+el.dataset.c]?.words?.[+el.dataset.k]; if (w) say(w.w, m.language || 'en', { slow: true }); },
+  memoSpeakWord: el => { const m = memo(ui().memoId); const c = m?.chunks[+el.dataset.c]; if (!c) return; const x = findWord(c, el.dataset.w); const i = c.t.split(/\s+/).findIndex(t => STRIP(t).includes(STRIP(el.dataset.w))); const full = m.language === 'ar' && c.v && i >= 0 ? c.v.split(/\s+/)[i] : (x?.w || el.dataset.w); say(full, m.language || 'en', { slow: true }); },
   memoSpeakText: el => { const m = memo(ui().memoId); if (!m) return; if (el.dataset.what === 'explain') say(m.explain || '', m.language || 'en'); else say(m.chunks.map(c => c.v || c.t).join('\n'), m.language || 'en'); },
   memoStart: () => { const u = ui(); const m = memo(u.memoId); u.ms = buildSession(m); u.view = 'mpractice'; render(); window.scrollTo(0, 0); },
   memoRecite: () => { const u = ui(); u.ms = { q: [{ type: 'recite' }], done: 0, steps: 0, learned: 0, misses: {}, peek: [], reveal: false }; u.view = 'mpractice'; render(); window.scrollTo(0, 0); },

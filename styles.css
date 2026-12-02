@@ -193,3 +193,8 @@ textarea.input { min-height: 96px; resize: vertical; }
 details > summary { list-style: none; } details > summary::-webkit-details-summary { display: none; }
 .mw.plain { text-decoration: none; color: inherit; }
 .mw.plain:active { background: var(--primary-soft, #E4E8FB); border-radius: 6px; }
+/* read-aloud button states */
+.voice-wait { opacity: .75; }
+.voice-on { background: var(--primary) !important; color: #fff !important; border-color: var(--primary) !important; animation: voice-pulse 1.2s ease-in-out infinite; }
+@keyframes voice-pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(58,79,216,.35); } 50% { box-shadow: 0 0 0 6px rgba(58,79,216,0); } }
+@media (prefers-reduced-motion: reduce) { .voice-on { animation: none; } }

@@ -21,7 +21,8 @@ export const memoPct = m => { const n = (m.chunks || []).length; return n ? Math
 const STRIP = t => String(t || '').replace(/[ً-ْٓ-ٰٕـ]/g, '');
 const fullOn = m => { try { return localStorage.getItem('brave-full-tashkeel-' + m.id) !== '0'; } catch { return true; } };
 // what Taym sees: the fully vowelled copy for Arabic (unless he switched to the book version)
-const dt = (m, c) => (m.language === 'ar' && fullOn(m) && c.v) ? c.v : c.t;
+const voweled = c => c.vm || c.v || '';   // Dad's own tashkeel wins over the AI's
+const dt = (m, c) => (m.language === 'ar' && fullOn(m) && voweled(c)) ? voweled(c) : c.t;
 const fmtD = d => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 const daysTo = d => Math.round((new Date(d + 'T12:00:00') - new Date(today() + 'T12:00:00')) / 864e5);
 const bar = (v, color = 'var(--primary)') => `<div style="height:10px;border-radius:5px;background:var(--soft);overflow:hidden"><div style="height:100%;width:${v}%;background:${color};border-radius:5px"></div></div>`;
@@ -139,10 +140,12 @@ export function memoView() {
     ${!m.enriching ? `<button class="btn ghost sm" style="align-self:center" data-act="memoImprove">✨ Redo ${m.language === 'ar' ? 'tashkeel and ' : ''}meanings</button>` : ''}`;
   if (tab === 'text') body = `<section class="card" style="gap:10px"><div class="row between"><span class="h3">The whole text</span><button class="btn sm ghost" data-act="memoSpeakText" data-what="all">🔊 Listen</button></div>
       ${tashkeelToggle(m)}
-      ${cs.map((c, i) => `<div class="row" style="gap:10px;align-items:flex-start"><span class="tag" style="flex-shrink:0">${i + 1}</span><span class="grow wrap-any" dir="auto" style="font-size:18px;line-height:1.9">${marked(m, i)}</span></div>`).join('')}
+      ${cs.map((c, i) => ui().editPart === i ? editor(m, i) : `<div class="row" style="gap:10px;align-items:flex-start"><span class="tag" style="flex-shrink:0">${i + 1}</span><span class="grow wrap-any" dir="auto" style="font-size:18px;line-height:1.9">${marked(m, i)}${c.vm ? ' <span class="tag" style="font-size:11px">✏️ ' + esc(P()) + '</span>' : ''}</span>
+        ${isParent() && m.language === 'ar' ? `<button class="icon-btn" style="background:var(--soft);width:36px;height:36px;flex-shrink:0" data-act="memoEditPart" data-c="${i}" aria-label="Edit the tashkeel of part ${i + 1}">✏️</button>` : ''}</div>`).join('')}
+      ${isParent() && m.language === 'ar' ? `<span class="tiny muted">✏️ If a word is read wrong, fix its tashkeel here. Your version is used on screen and for listening.</span>` : ''}
       <span class="tiny muted">Tap any word to see what it means. Underlined words are the hard ones.</span></section>`;
   if (tab === 'record') body = recordTab(m);
-  const needs = cs.some(c => !c.line) || (m.language === 'ar' && cs.some(c => !c.v));
+  const needs = cs.some(c => !c.line) || (m.language === 'ar' && cs.some(c => !voweled(c)));
   const improve = m.enriching ? `<section class="card soft" style="flex-direction:row;align-items:center;gap:10px"><span class="spin">✨</span><span class="small bold">Adding full tashkeel and meanings… about a minute.</span></section>`
     : needs ? `<section class="card soft" style="gap:8px"><span class="small bold">✨ Make this text better: ${m.language === 'ar' ? 'complete tashkeel, ' : ''}the meaning of every line and more word meanings.</span><button class="btn sm primary" data-act="memoImprove">✨ Improve this text</button></section>` : '';
   return `<section class="col tight"><span class="h2 wrap-any" dir="auto">${esc(m.title || 'By heart')}</span><span class="small muted bold">🧠 ${memoPct(m)}% · ${learnedCount(m)} of ${cs.length} parts by heart</span>${bar(memoPct(m), memoPct(m) === 100 ? 'var(--teal)' : 'var(--primary)')}</section>
@@ -218,7 +221,18 @@ function lineMeaning(m, i) {
   const c = m.chunks[i]; if (!c.line) return '';
   return `<div class="card soft" style="gap:4px;padding:10px 12px"><span class="tiny bold muted">💡 WHAT IT MEANS</span><span dir="auto" style="font-size:16px;line-height:1.6">${esc(c.line)}</span>${c.line_en ? `<span class="tiny muted">🇬🇧 ${esc(c.line_en)}</span>` : ''}</div>`;
 }
-const tashkeelToggle = m => m.language !== 'ar' || !(m.chunks || []).some(c => c.v) ? '' :
+const MARKS = [['َ', 'Fatha'], ['ُ', 'Damma'], ['ِ', 'Kasra'], ['ْ', 'Sukun'], ['ّ', 'Shadda'], ['ً', 'Tanween fath'], ['ٌ', 'Tanween damm'], ['ٍ', 'Tanween kasr']];
+function editor(m, i) {
+  const c = m.chunks[i];
+  return `<section class="card soft" style="gap:10px"><span class="small bold">Part ${i + 1}: tap right after a letter, then tap a mark</span>
+    <textarea class="input" id="mm-vm" dir="rtl" rows="2" style="font-size:24px;line-height:1.9;font-family:inherit">${esc(voweled(c) || c.t)}</textarea>
+    <div class="row wrap" style="gap:6px" dir="rtl">${MARKS.map(([k, n]) => `<button class="btn sm ghost" style="min-width:46px;font-size:24px;line-height:1" data-act="memoMark" data-k="${k}" onpointerdown="event.preventDefault()" aria-label="Add ${n}">◌${k}</button>`).join('')}
+      <button class="btn sm ghost" data-act="memoMarkDel" onpointerdown="event.preventDefault()" aria-label="Remove the marks before the cursor">⌫ mark</button></div>
+    <div class="row wrap" style="gap:8px"><button class="btn sm ghost" data-act="memoEditListen">🔊 Listen</button><button class="btn sm primary" data-act="memoEditSave" data-c="${i}">Save</button><button class="btn sm ghost" data-act="memoEditPart" data-c="">Cancel</button>
+      ${c.vm ? `<button class="btn sm ghost" data-act="memoEditReset" data-c="${i}">Use the AI version again</button>` : ''}</div>
+    <span class="tiny muted">Only the marks can change: the letters stay as in the book.</span></section>`;
+}
+const tashkeelToggle = m => m.language !== 'ar' || !(m.chunks || []).some(c => voweled(c)) ? '' :
   `<div class="seg" style="align-self:flex-start"><button data-act="memoTashkeel" data-v="1" class="${fullOn(m) ? 'on' : ''}">حَرَكاتٌ كامِلَة</button><button data-act="memoTashkeel" data-v="0" class="${fullOn(m) ? '' : 'on'}">Book version</button></div>`;
 const top = (m, s, label) => `<div class="row between"><span class="small bold" dir="auto">${esc(label)}</span><span class="small bold muted">${s.done} done · ${s.q.length} left</span></div>${bar(Math.round(100 * s.done / Math.max(1, s.done + s.q.length)), 'var(--teal)')}`;
 const gradeButtons = s => !s.reveal ? `<button class="btn primary block" style="min-height:58px" data-act="memoCheck">👀 Check</button>`
@@ -323,6 +337,33 @@ export const memoActions = {
     if (data?.word) { m.chunks[ci].words = [...(m.chunks[ci].words || []), data.word]; }
     if (u.word) u.word.loading = false; render();
   },
+  memoEditPart: el => { const u = ui(); u.editPart = el.dataset.c === '' ? null : +el.dataset.c; render(); setTimeout(() => document.getElementById('mm-vm')?.focus(), 50); },
+  memoMark: el => {
+    const ta = document.getElementById('mm-vm'); if (!ta) return;
+    const a = ta.selectionStart ?? ta.value.length, b = ta.selectionEnd ?? a;
+    ta.value = ta.value.slice(0, a) + el.dataset.k + ta.value.slice(b); ta.focus(); ta.setSelectionRange(a + 1, a + 1);
+  },
+  memoMarkDel: () => {
+    const ta = document.getElementById('mm-vm'); if (!ta) return;
+    let a = ta.selectionStart ?? ta.value.length; let st = a;
+    while (st > 0 && /[ً-ْٰ]/.test(ta.value[st - 1])) st--;
+    if (st === a) return; ta.value = ta.value.slice(0, st) + ta.value.slice(a); ta.focus(); ta.setSelectionRange(st, st);
+  },
+  memoEditListen: () => { const ta = document.getElementById('mm-vm'); if (ta) say(ta.value, 'ar'); },
+  async memoEditSave(el) {
+    const m = memo(ui().memoId); const i = +el.dataset.c; const ta = document.getElementById('mm-vm'); if (!m || !ta) return;
+    const v = ta.value.trim(); const norm = x => STRIP(x).replace(/\s+/g, ' ').trim();
+    if (norm(v) !== norm(m.chunks[i].t)) return toast('Only add or change the marks. The letters must stay like the book.');
+    const cs = m.chunks.map((c, k) => k === i ? { ...c, vm: v } : c);
+    await run(sb.from('memo_texts').update({ chunks: cs }).eq('id', m.id), 'Tashkeel saved ✓');
+    m.chunks = cs; ui().editPart = null; await reload();
+  },
+  async memoEditReset(el) {
+    const m = memo(ui().memoId); const i = +el.dataset.c; if (!m) return;
+    const cs = m.chunks.map((c, k) => { if (k !== i) return c; const { vm, ...rest } = c; return rest; });
+    await run(sb.from('memo_texts').update({ chunks: cs }).eq('id', m.id), 'Back to the AI version');
+    m.chunks = cs; ui().editPart = null; await reload();
+  },
   memoTashkeel: el => { try { localStorage.setItem('brave-full-tashkeel-' + ui().memoId, el.dataset.v); } catch {} render(); },
   async memoImprove() {
     const m = memo(ui().memoId); if (!m) return;
@@ -332,9 +373,9 @@ export const memoActions = {
     toast('Improving… it updates by itself in about a minute.');
   },
   memoWordClose: () => { ui().word = null; render(); },
-  memoSpeak: el => { const m = memo(ui().memoId); const i = +el.dataset.c; const c = m?.chunks[i]; if (c) say(c.v || c.t, m.language || 'en', { dad: (m.dad_audio || {})[i] }); },
-  memoSpeakWord: el => { const m = memo(ui().memoId); const c = m?.chunks[+el.dataset.c]; if (!c) return; const x = findWord(c, el.dataset.w); const i = c.t.split(/\s+/).findIndex(t => STRIP(t).includes(STRIP(el.dataset.w))); const full = m.language === 'ar' && c.v && i >= 0 ? c.v.split(/\s+/)[i] : (x?.w || el.dataset.w); say(full, m.language || 'en', { slow: true }); },
-  memoSpeakText: el => { const m = memo(ui().memoId); if (!m) return; if (el.dataset.what === 'explain') say(m.explain || '', m.language || 'en'); else say(m.chunks.map(c => c.v || c.t).join('\n'), m.language || 'en'); },
+  memoSpeak: el => { const m = memo(ui().memoId); const i = +el.dataset.c; const c = m?.chunks[i]; if (c) say(voweled(c) || c.t, m.language || 'en', { dad: (m.dad_audio || {})[i] }); },
+  memoSpeakWord: el => { const m = memo(ui().memoId); const c = m?.chunks[+el.dataset.c]; if (!c) return; const x = findWord(c, el.dataset.w); const i = c.t.split(/\s+/).findIndex(t => STRIP(t).includes(STRIP(el.dataset.w))); const full = m.language === 'ar' && voweled(c) && i >= 0 ? voweled(c).split(/\s+/)[i] : (x?.w || el.dataset.w); say(full, m.language || 'en', { slow: true }); },
+  memoSpeakText: el => { const m = memo(ui().memoId); if (!m) return; if (el.dataset.what === 'explain') say(m.explain || '', m.language || 'en'); else say(m.chunks.map(c => voweled(c) || c.t).join('\n'), m.language || 'en'); },
   memoStart: () => { const u = ui(); const m = memo(u.memoId); u.ms = buildSession(m); u.view = 'mpractice'; render(); window.scrollTo(0, 0); },
   memoRecite: () => { const u = ui(); u.ms = { q: [{ type: 'recite' }], done: 0, steps: 0, learned: 0, misses: {}, peek: [], reveal: false }; u.view = 'mpractice'; render(); window.scrollTo(0, 0); },
   memoGoOn: () => { ui().ms.brk = false; render(); },

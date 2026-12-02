@@ -4,7 +4,7 @@ export const sb = window.supabase.createClient(cfg.url, cfg.key, {
   auth: { persistSession: true, autoRefreshToken: true, storageKey: 'brave-auth' }
 });
 export const KID_DOMAIN = 'kids.brave-family.app';
-export const APP_VERSION = '3.5 · 2 Dec';
+export const APP_VERSION = '3.6 · 2 Dec';
 
 export const state = {
   session: null,
@@ -237,7 +237,7 @@ export function wishLink(w, size = 'small') {
 let voices = [];
 try { const load = () => { voices = speechSynthesis.getVoices() || []; }; load(); speechSynthesis.addEventListener?.('voiceschanged', load); } catch {}
 let voiceTipShown = false;
-export function speak(text, lang, rate = 0.9) {
+export function speak(text, lang, rate = 0.9, cb = {}) {
   try {
     if (!window.speechSynthesis) return toast('Reading aloud is not available on this phone');
     speechSynthesis.cancel();
@@ -248,6 +248,7 @@ export function speak(text, lang, rate = 0.9) {
     const best = match.find(v => /enhanced|premium|natural/i.test(v.name)) || match.find(v => v.localService) || match[0];
     if (best) u.voice = best;
     else if (voices.length && !voiceTipShown) { voiceTipShown = true; toast(base === 'ar' ? 'No Arabic voice found. iPhone: Settings → Accessibility → Read & Speak (or Spoken Content) → Voices → Arabic.' : 'Tip: add a voice for this language in your phone settings.'); }
+    u.onstart = () => cb.onstart?.(); u.onend = u.onerror = () => cb.onend?.();
     speechSynthesis.speak(u);
-  } catch { toast('Reading aloud is not available on this phone'); }
+  } catch { toast('Reading aloud is not available on this phone'); cb.onend?.(); }
 }

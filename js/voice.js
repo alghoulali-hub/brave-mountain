@@ -19,11 +19,29 @@ const urls = new Map();
 const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
 // iPhones only allow sound that starts from a tap: prime the player during the tap, then play the real audio when it arrives
 function unlock() { if (!audio || unlocked) return; try { audio.src = SILENT; audio.play().then(() => { unlocked = true; }).catch(() => {}); } catch {} }
-export function stopVoice() { try { audio && audio.pause(); } catch {} try { speechSynthesis.cancel(); } catch {} playing = null; }
+// ── show on the tapped button whether the voice is loading or playing ──
+const SPEAK_ACTS = new Set(['studySpeakCard', 'studySpeak', 'memoSpeak', 'memoSpeakWord', 'memoSpeakText', 'voiceTry', 'memoEditListen']);
+let tapped = null, btn = null, btnHTML = '';
+if (typeof document !== 'undefined') document.addEventListener('click', e => { const b = e.target.closest?.('[data-act]'); if (b && SPEAK_ACTS.has(b.dataset.act)) tapped = b; }, true);
+function btnState(st) {
+  if (st === 'idle') { if (btn && btn.isConnected) { btn.innerHTML = btnHTML; btn.classList.remove('voice-on', 'voice-wait'); btn.removeAttribute('aria-busy'); } btn = null; return; }
+  if (!btn) { if (!tapped || !tapped.isConnected) return; btn = tapped; btnHTML = btn.innerHTML; }
+  if (!btn.isConnected) return;
+  const wide = btn.textContent.replace(/[^\p{L}]/gu, '').length > 0 || btn.offsetWidth > 60;
+  btn.classList.toggle('voice-wait', st === 'loading'); btn.classList.toggle('voice-on', st === 'playing');
+  btn.setAttribute('aria-busy', st === 'loading' ? 'true' : 'false');
+  btn.innerHTML = st === 'loading' ? (wide ? '⏳ Loading…' : '⏳') : (wide ? '⏹ Stop' : '⏹');
+}
+let phase = 'idle'; // idle | loading | playing (audio file)
+if (audio) {
+  audio.addEventListener('playing', () => { if (phase === 'loading' && !audio.src.startsWith('data:')) { phase = 'playing'; btnState('playing'); } });
+  ['ended', 'pause', 'error'].forEach(ev => audio.addEventListener(ev, () => { if (phase === 'playing') { phase = 'idle'; btnState('idle'); } }));
+}
+export function stopVoice() { phase = 'idle'; try { audio && audio.pause(); } catch {} try { speechSynthesis.cancel(); } catch {} playing = null; btnState('idle'); }
 
 async function play(url) {
   if (!audio) return false;
-  try { audio.pause(); audio.src = url; audio.currentTime = 0; await audio.play(); return true; } catch { return false; }
+  try { audio.src = url; audio.currentTime = 0; await audio.play(); return true; } catch { return false; }
 }
 
 // text: what to read; lang: 'ar'|'fr'|'en'; opts.dad: storage path of Dad's recording; opts.slow: slower (single words)
@@ -31,8 +49,9 @@ export async function say(text, lang = 'en', opts = {}) {
   unlock();
   lang = PHONE[lang] ? lang : 'en';
   const key = `${opts.dad || ''}|${voiceFor(lang)}|${opts.slow ? 1 : 0}|${text}`;
-  if (playing === key && audio && !audio.paused) { stopVoice(); return; } // tap again to stop
-  stopVoice(); playing = key;
+  const busy = btn && btn === tapped && (btn.classList.contains('voice-on') || btn.classList.contains('voice-wait'));
+  if (busy) { stopVoice(); tapped = null; return; } // tap again to stop
+  stopVoice(); playing = key; phase = 'loading'; btnState('loading');
   if (opts.dad) {
     let u = urls.get('dad:' + opts.dad);
     if (!u) { const { data } = await sb.storage.from('recitations').createSignedUrl(opts.dad, 3600); u = data?.signedUrl; if (u) urls.set('dad:' + opts.dad, u); }
@@ -52,7 +71,8 @@ export async function say(text, lang = 'en', opts = {}) {
     if (playing !== key) return; // another sound was asked for meanwhile
     if (u && await play(u)) return;
   }
-  speak(text, PHONE[lang], opts.slow ? 0.75 : 0.9);
+  phase = 'speech';
+  speak(text, PHONE[lang], opts.slow ? 0.75 : 0.9, { onstart: () => btnState('playing'), onend: () => { if (phase === 'speech') { phase = 'idle'; btnState('idle'); } } });
 }
 
 // ───────── voice picker ─────────

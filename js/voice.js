@@ -21,18 +21,25 @@ const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAA
 function unlock() { if (!audio || unlocked) return; try { audio.src = SILENT; audio.play().then(() => { unlocked = true; }).catch(() => {}); } catch {} }
 // ── show on the tapped button whether the voice is loading or playing ──
 const SPEAK_ACTS = new Set(['studySpeakCard', 'studySpeak', 'memoSpeak', 'memoSpeakWord', 'memoSpeakText', 'voiceTry', 'memoEditListen']);
-let tapped = null, btn = null, btnHTML = '';
+let tapped = null, btn = null, btnHTML = '', btnSel = '', shown = 'idle';
+const selOf = b => '[data-act="' + b.dataset.act + '"]' + ['c', 'w', 'what', 'v', 'l', 'i', 'id', 'side'].filter(k => b.dataset[k] != null).map(k => `[data-${k}="${CSS.escape(b.dataset[k])}"]`).join('');
+// the screen can redraw while a sound plays: find the same button again
+const liveBtn = () => (btn && btn.isConnected) ? btn : (btnSel ? (btn = document.querySelector(btnSel)) : null);
 if (typeof document !== 'undefined') document.addEventListener('click', e => { const b = e.target.closest?.('[data-act]'); if (b && SPEAK_ACTS.has(b.dataset.act)) tapped = b; }, true);
 function btnState(st) {
-  if (st === 'idle') { if (btn && btn.isConnected) { btn.innerHTML = btnHTML; btn.classList.remove('voice-on', 'voice-wait'); btn.removeAttribute('aria-busy'); } btn = null; return; }
-  if (!btn) { if (!tapped || !tapped.isConnected) return; btn = tapped; btnHTML = btn.innerHTML; }
-  if (!btn.isConnected) return;
+  shown = st;
+  if (st === 'idle') { const b = liveBtn(); if (b) { b.innerHTML = btnHTML; b.classList.remove('voice-on', 'voice-wait'); b.removeAttribute('aria-busy'); } btn = null; btnSel = ''; return; }
+  if (!btnSel) { if (!tapped || !tapped.isConnected) return; btn = tapped; btnHTML = btn.innerHTML; btnSel = selOf(btn); }
+  if (!liveBtn()) return;
   const wide = btn.textContent.replace(/[^\p{L}]/gu, '').length > 0 || btn.offsetWidth > 60;
   btn.classList.toggle('voice-wait', st === 'loading'); btn.classList.toggle('voice-on', st === 'playing');
   btn.setAttribute('aria-busy', st === 'loading' ? 'true' : 'false');
   btn.innerHTML = st === 'loading' ? (wide ? '⏳ Loading…' : '⏳') : (wide ? '⏹ Stop' : '⏹');
 }
 let phase = 'idle'; // idle | loading | playing (audio file)
+if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') new MutationObserver(() => {
+  if (shown !== 'idle' && btnSel && !(btn && btn.isConnected)) { const b = document.querySelector(btnSel); if (b) { btn = b; btnState(shown); } }
+}).observe(document.documentElement, { childList: true, subtree: true });
 if (audio) {
   audio.addEventListener('playing', () => { if (phase === 'loading' && !audio.src.startsWith('data:')) { phase = 'playing'; btnState('playing'); } });
   ['ended', 'pause', 'error'].forEach(ev => audio.addEventListener(ev, () => { if (phase === 'playing') { phase = 'idle'; btnState('idle'); } }));
@@ -49,7 +56,7 @@ export async function say(text, lang = 'en', opts = {}) {
   unlock();
   lang = PHONE[lang] ? lang : 'en';
   const key = `${opts.dad || ''}|${voiceFor(lang)}|${opts.slow ? 1 : 0}|${text}`;
-  const busy = btn && btn === tapped && (btn.classList.contains('voice-on') || btn.classList.contains('voice-wait'));
+  const busy = shown !== 'idle' && tapped && btnSel && tapped.matches(btnSel);
   if (busy) { stopVoice(); tapped = null; return; } // tap again to stop
   stopVoice(); playing = key; phase = 'loading'; btnState('loading');
   if (opts.dad) {

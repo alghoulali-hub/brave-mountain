@@ -4,7 +4,7 @@ export const sb = window.supabase.createClient(cfg.url, cfg.key, {
   auth: { persistSession: true, autoRefreshToken: true, storageKey: 'brave-auth' }
 });
 export const KID_DOMAIN = 'kids.brave-family.app';
-export const APP_VERSION = '3.2.1 · 2 Dec';
+export const APP_VERSION = '3.2.2 · 2 Dec';
 
 export const state = {
   session: null,
@@ -247,7 +247,7 @@ export function speak(text, lang, rate = 0.9) {
     const u = new SpeechSynthesisUtterance(text); u.lang = lang; u.rate = rate;
     const best = match.find(v => /enhanced|premium|natural/i.test(v.name)) || match.find(v => v.localService) || match[0];
     if (best) u.voice = best;
-    else if (voices.length && !voiceTipShown) { voiceTipShown = true; toast(base === 'ar' ? 'No Arabic voice found. iPhone: Settings → Accessibility → Spoken Content → Voices → Arabic.' : 'Tip: add a voice for this language in your phone settings.'); }
+    else if (voices.length && !voiceTipShown) { voiceTipShown = true; toast(base === 'ar' ? 'No Arabic voice found. iPhone: Settings → Accessibility → Read & Speak (or Spoken Content) → Voices → Arabic.' : 'Tip: add a voice for this language in your phone settings.'); }
     speechSynthesis.speak(u);
   } catch { toast('Reading aloud is not available on this phone'); }
 }

@@ -1,12 +1,12 @@
 // Learn by heart: a text split into small parts, learned step by step with vanishing words,
 // friendly word meanings, chain practice, spaced review, full recital and recordings for Dad.
-import { sb, state, esc, P, today, addDays, localDay, render, toast, run, loadAll } from './core.js';
+import { speak, sb, state, esc, P, today, addDays, localDay, render, toast, run, loadAll } from './core.js';
 import { ic } from './icons.js';
 
 const REVIEW = [1, 2, 4, 7, 14, 30];             // days between reviews of a learned part / the whole text
 const LEVELS = ['Listen & read', 'Some words hidden', 'Half hidden', 'First letters', 'By heart'];
 const HIDE = [0, 0.3, 0.6, 1, 1];
-const LANG = { ar: 'ar', fr: 'fr-FR', en: 'en-US' };
+const LANG = { ar: 'ar-SA', fr: 'fr-FR', en: 'en-US' };
 const MOVES = ['Stretch up high', 'Take 3 slow breaths', 'Shake your hands', 'Drink some water'];
 const ui = () => (state.ui.study ||= { view: 'list' });
 const memos = () => state.d.memos || [];
@@ -224,15 +224,6 @@ function recordTab(m) {
 }
 
 // ───────── speech ─────────
-function speak(text, lang, rate = 0.85) {
-  try {
-    speechSynthesis.cancel();
-    const t = new SpeechSynthesisUtterance(text); t.lang = lang; t.rate = rate;
-    const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.toLowerCase().startsWith(lang.slice(0, 2)));
-    if (v) t.voice = v; else if (lang.startsWith('ar')) toast('Tip: add an Arabic voice in your phone settings for better reading.');
-    speechSynthesis.speak(t);
-  } catch { toast('Reading aloud is not available on this phone'); }
-}
 
 // ───────── recording ─────────
 let rec = null, chunksRec = [], recTimer = null;

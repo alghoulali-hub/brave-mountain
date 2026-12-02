@@ -1,12 +1,12 @@
 // Study Pack: photo of a book page → lesson pack (summary, key points, flashcards, quiz) + spaced review.
-import { sb, state, esc, kid, P, today, addDays, localDay, render, toast, run, loadAll } from './core.js';
+import { speak, sb, state, esc, kid, P, today, addDays, localDay, render, toast, run, loadAll } from './core.js';
 import { ic } from './icons.js';
 import { memoListSection, memoView, memoPractice, memoDueCount, memoSummaryLine } from './memorize.js';
 
 const INTERVAL = [0, 1, 2, 4, 7, 14];          // days until the card comes back, by box
 const SESSION = 10;                             // cards per review round (short rounds for focus)
 const SUBJECTS = ['Math', 'Science', 'Arabic', 'French', 'English', 'Social studies', 'Other'];
-const LANG = { ar: 'ar', fr: 'fr-FR', en: 'en-US' };
+const LANG = { ar: 'ar-SA', fr: 'fr-FR', en: 'en-US' };
 const ui = () => (state.ui.study ||= { view: 'list' });
 const packs = () => state.d.packs || [];
 const cards = () => state.d.cards || [];
@@ -212,15 +212,6 @@ export function studyStats(from, to) {
 }
 
 // ───────── speech ─────────
-function speak(text, lang) {
-  try {
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text); u.lang = lang; u.rate = 0.9;
-    const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.toLowerCase().startsWith(lang.slice(0, 2)));
-    if (v) u.voice = v; else if (lang.startsWith('ar')) toast('Tip: add an Arabic voice in your phone settings for better reading.');
-    speechSynthesis.speak(u);
-  } catch { toast('Reading aloud is not available on this phone'); }
-}
 
 // ───────── actions ─────────
 function startRound(ids) {

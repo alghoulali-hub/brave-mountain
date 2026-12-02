@@ -4,7 +4,7 @@ export const sb = window.supabase.createClient(cfg.url, cfg.key, {
   auth: { persistSession: true, autoRefreshToken: true, storageKey: 'brave-auth' }
 });
 export const KID_DOMAIN = 'kids.brave-family.app';
-export const APP_VERSION = '3.2 · 2 Dec';
+export const APP_VERSION = '3.2.1 · 2 Dec';
 
 export const state = {
   session: null,
@@ -230,4 +230,24 @@ export function wishLink(w, size = 'small') {
   if (!w.url) return '';
   let host = w.url; try { host = new URL(w.url).hostname.replace(/^www\./, ''); } catch {}
   return `<a class="${size} bold wish-link" href="${esc(w.url)}" target="_blank" rel="noopener noreferrer">🔗 ${esc(host)}<span class="tiny muted" style="display:block;font-weight:600">${esc(w.url)}</span></a>`;
+}
+
+// Read aloud. iPhones load their voice list late, so warm it up and never assume a voice is missing
+// just because the list is still empty. Only suggest adding a voice when the phone truly has none for that language.
+let voices = [];
+try { const load = () => { voices = speechSynthesis.getVoices() || []; }; load(); speechSynthesis.addEventListener?.('voiceschanged', load); } catch {}
+let voiceTipShown = false;
+export function speak(text, lang, rate = 0.9) {
+  try {
+    if (!window.speechSynthesis) return toast('Reading aloud is not available on this phone');
+    speechSynthesis.cancel();
+    if (!voices.length) voices = speechSynthesis.getVoices() || [];
+    const base = lang.slice(0, 2).toLowerCase();
+    const match = voices.filter(v => (v.lang || '').toLowerCase().replace('_', '-').startsWith(base));
+    const u = new SpeechSynthesisUtterance(text); u.lang = lang; u.rate = rate;
+    const best = match.find(v => /enhanced|premium|natural/i.test(v.name)) || match.find(v => v.localService) || match[0];
+    if (best) u.voice = best;
+    else if (voices.length && !voiceTipShown) { voiceTipShown = true; toast(base === 'ar' ? 'No Arabic voice found. iPhone: Settings → Accessibility → Spoken Content → Voices → Arabic.' : 'Tip: add a voice for this language in your phone settings.'); }
+    speechSynthesis.speak(u);
+  } catch { toast('Reading aloud is not available on this phone'); }
 }

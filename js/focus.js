@@ -33,7 +33,7 @@ export function focusCard() {
   return `<section class="card" style="flex-direction:row;align-items:center;gap:14px">
     <span style="font-size:34px" aria-hidden="true">📚</span>
     <div class="col tight grow"><span class="bold">Homework & focus</span>
-      <span class="small muted bold">${running ? (tm.mode === 'sprint' ? 'Focus sprint running…' : 'Break time…') : `${tasks.length ? `${done} of ${tasks.length} tasks done · ` : ''}${sprints} sprint${sprints === 1 ? '' : 's'} today${dueCount() ? ` · ${dueCount()} cards to review` : ''}`}</span></div>
+      <span class="small muted bold">${running ? (tm.mode === 'sprint' ? 'Focus sprint running…' : 'Break time…') : `${tasks.length ? `${done} of ${tasks.length} tasks done · ` : ''}${sprints} sprint${sprints === 1 ? '' : 's'} today${dueCount() ? ` · ${dueCount()} to practise` : ''}`}</span></div>
     <button class="btn sm primary" data-act="tab" data-tab="focus">${running ? 'Open' : 'Start'}</button>
   </section>`;
 }
@@ -70,7 +70,7 @@ export function focusView() {
     buttons = `<button class="btn primary block" data-act="focusStart">Start ${fm()}-minute sprint</button>`;
   }
   return `<div class="screen">
-    <header class="row between"><div class="row"><button class="icon-btn" data-act="tab" data-tab="mountain" aria-label="Back">${ic.back()}</button><span class="h1">Focus time</span></div>
+    <header class="row between"><div class="row"><button class="icon-btn" data-act="tab" data-tab="study" aria-label="Back">${ic.back()}</button><span class="h1">Focus time</span></div>
       <span class="tag primary">${sprints.length} sprint${sprints.length === 1 ? '' : 's'} today</span></header>
     <section class="card" style="align-items:center;gap:12px">
       <div style="position:relative;width:200px;height:200px">
@@ -82,7 +82,6 @@ export function focusView() {
       ${buttons}
       <span class="tiny muted center">Keep the phone next to you, face up. The screen stays on during a sprint.</span>
     </section>
-    ${studyEntryCard()}
     <section class="col" style="gap:10px"><h2 class="h2">Today's homework</h2>
       <div class="row"><input class="input grow" id="study-new" maxlength="120" placeholder="e.g. Math page 12, questions 1–5" aria-label="New homework task"><button class="btn sm primary" data-act="studyAdd">Add</button></div>
       ${tasks.map(x => `<div class="list-item" style="${cur && cur.id === x.id && mode !== 'sprint' ? 'outline:2px solid var(--primary)' : ''}">
@@ -137,13 +136,12 @@ export function parentHomeworkCard(day) {
   const checked = (state.d.events || []).some(e => e.ref === 'homework:' + day);
   if (!tasks.length && !ss.length) return `<section class="card"><div class="row between"><span class="h3">📚 Homework & focus</span></div>
     <span class="small muted">No homework added for this day. You or ${esc(kid())} can add tasks; ${esc(kid())} runs ${fm()}-minute focus sprints on his phone.</span>
-    <div class="row"><input class="input grow" id="p-study-new" maxlength="120" placeholder="Add a homework task" aria-label="New homework task"><button class="btn sm primary" data-act="studyAddParent">Add</button></div>${parentStudyLine()}</section>`;
+    <div class="row"><input class="input grow" id="p-study-new" maxlength="120" placeholder="Add a homework task" aria-label="New homework task"><button class="btn sm primary" data-act="studyAddParent">Add</button></div></section>`;
   return `<section class="card"><div class="row between"><span class="h3">📚 Homework & focus</span><span class="small muted bold">${done.length} sprint${done.length === 1 ? '' : 's'} · ${done.reduce((a, s) => a + s.minutes, 0)} min</span></div>
     ${tasks.map(x => `<div class="row"><button class="check ${x.done ? 'ok' : ''}" style="width:36px;height:36px" data-act="studyToggle" data-t="${x.id}" aria-label="Done: ${esc(x.title)}">${x.done ? ic.check(16, 'var(--ink)') : ''}</button><span class="grow small bold" style="${x.done ? 'text-decoration:line-through;color:var(--muted)' : ''}">${esc(x.title)}</span>
       <button class="icon-btn" style="background:var(--soft);width:32px;height:32px" data-act="studyDel" data-t="${x.id}" aria-label="Remove">${ic.close(14)}</button></div>`).join('')}
     <div class="row"><input class="input grow" id="p-study-new" maxlength="120" placeholder="Add a homework task" aria-label="New homework task"><button class="btn sm ghost" data-act="studyAddParent">Add</button></div>
     ${ss.length > done.length ? `<span class="tiny muted">${ss.length - done.length} sprint${ss.length - done.length === 1 ? '' : 's'} stopped early (no points).</span>` : ''}
-    ${parentStudyLine()}
     ${checked ? `<span class="small bold" style="color:var(--teal)">✓ Homework checked · +5</span>` : `<button class="btn sm teal" data-act="homeworkChecked" data-day="${day}">Homework checked ✓ +5</button>`}
   </section>`;
 }

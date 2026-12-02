@@ -29,13 +29,15 @@ export function childView() {
   const night = new Date().getHours() >= 19 || new Date().getHours() < 5;
   const tabs = [
     ['mountain', 'Mountain', ic.mountain(24)],
+    ['study', 'Study', ic.book(24)],
     ['calm', 'Calm', ic.heart(24)],
     ['food', 'Food', ic.apple(24)],
     ['rewards', 'Rewards', ic.gift(24)],
     ['tonight', night ? 'Tonight' : 'My day', ic.moon(24)]
   ];
+  const navTab = tab === 'focus' ? 'study' : tab;
   return body + `<nav class="tabbar" aria-label="Main"><div class="inner">${tabs.map(([k, l, i]) =>
-    `<button data-act="tab" data-tab="${k}" class="${tab === k ? 'on' : ''}" aria-current="${tab === k ? 'page' : 'false'}">${i}${l}</button>`).join('')}</div></nav>`;
+    `<button data-act="tab" data-tab="${k}" class="${navTab === k ? 'on' : ''}" aria-current="${navTab === k ? 'page' : 'false'}">${i}${l}</button>`).join('')}</div></nav>`;
 }
 
 function header() {
@@ -221,7 +223,7 @@ function missionsCard() {
 }
 
 function mountain() {
-  return `<div class="screen">${header()}${pushCard('child')}${heartCard()}${focusCard()}${giftCard()}${mountainCard()}${missionsCard()}</div>`;
+  return `<div class="screen">${header()}${pushCard('child')}${heartCard()}${giftCard()}${mountainCard()}${missionsCard()}</div>`;
 }
 
 // ───────── Calm Corner ─────────

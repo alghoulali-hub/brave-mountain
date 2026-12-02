@@ -2,6 +2,7 @@
 import { speak, sb, state, esc, kid, P, today, addDays, localDay, render, toast, run, loadAll } from './core.js';
 import { ic } from './icons.js';
 import { say, voiceSheet } from './voice.js';
+import { focusCard } from './focus.js';
 import { memoListSection, memoView, memoPractice, memoDueCount, memoSummaryLine } from './memorize.js';
 
 const INTERVAL = [0, 1, 2, 4, 7, 14];          // days until the card comes back, by box
@@ -43,7 +44,7 @@ export function studyView(inParent = false) {
   const back = isParent() ? 'today' : 'focus';
   const views = { list, new: newPack, pack: packView, review, quiz, memo: memoView, mpractice: memoPractice };
   const inner = (views[u.view] || list)();
-  const top = `<header class="row between"><div class="row"><button class="icon-btn" data-act="${u.view === 'list' ? 'tab' : 'studyBack'}" data-tab="${back}" aria-label="Back">${ic.back()}</button><span class="h1">${u.view === 'review' ? 'Review' : u.view === 'new' ? 'New lesson' : u.view === 'memo' || u.view === 'mpractice' ? 'Learn by heart' : 'Study'}</span></div><span class="row" style="gap:8px">${timerPill()}<button class="icon-btn" style="background:var(--soft)" data-act="voiceOpen" aria-label="Choose the reading voice">🗣️</button></span></header>`;
+  const top = `<header class="row between"><div class="row">${u.view === 'list' ? '' : `<button class="icon-btn" data-act="studyBack" aria-label="Back">${ic.back()}</button>`}<span class="h1">${u.view === 'review' ? 'Review' : u.view === 'new' ? 'New lesson' : u.view === 'memo' || u.view === 'mpractice' ? 'Learn by heart' : 'Study'}</span></div><span class="row" style="gap:8px">${timerPill()}<button class="icon-btn" style="background:var(--soft)" data-act="voiceOpen" aria-label="Choose the reading voice">🗣️</button></span></header>`;
   return inParent ? top + inner + voiceSheet() : `<div class="screen">${top}${inner}${voiceSheet()}</div>`;
 }
 
@@ -51,8 +52,10 @@ export function studyView(inParent = false) {
 function list() {
   const d = due();
   const ps = packs();
+  const focusTop = isParent() ? parentStudyLine() : focusCard();
   const tests = ps.filter(p => p.test_date && p.test_date >= today()).sort((a, b) => a.test_date.localeCompare(b.test_date));
   return `
+    ${focusTop}
     ${d.length ? `<section class="card tint" style="align-items:center;text-align:center;gap:8px"><span class="display" style="font-size:40px">${d.length}</span>
       <span class="bold">card${d.length === 1 ? '' : 's'} to review today</span><span class="small muted">Short rounds of up to ${SESSION}. +1 point for each card.</span>
       <button class="btn primary block" data-act="studyReview">Start review</button></section>`
@@ -195,15 +198,16 @@ function quiz() {
 }
 
 // ───────── parent: summary on Today ─────────
+// Dad's summary at the top of the Study tab
 export function parentStudyLine() {
   const ps = packs().filter(p => p.status === 'ready');
-  if (!ps.length && !(state.d.memos || []).some(m => m.status === 'ready')) return `<button class="btn sm ghost" data-act="studyOpen">📸 Study: cards, quizzes and learning by heart</button>`;
+  const ms = (state.d.memos || []).filter(m => m.status === 'ready');
+  if (!ps.length && !ms.length) return `<section class="card soft"><span class="small">📚 Here you'll see ${esc(state.d.profiles?.find(x => x.role === 'child')?.display_name || 'Taym')}'s lessons, flashcards and texts to learn by heart. Make one with the buttons below, or let him do it from his phone.</span></section>`;
   const reviewed = cards().filter(c => c.last_review && localDay(c.last_review) === today()).length;
   const d = due().length;
-  return `<div class="col tight" style="gap:6px"><div class="row between"><span class="small bold">📸 Study packs</span><button class="btn sm ghost" data-act="studyOpen">Open</button></div>
-    <span class="tiny muted bold">${ps.length} lesson${ps.length === 1 ? '' : 's'} · ${reviewed} card${reviewed === 1 ? '' : 's'} reviewed today · ${d} still due</span>
-    ${memoSummaryLine()}
-    ${ps.slice(0, 3).map(p => `<div class="col tight"><span class="tiny bold wrap-any" dir="auto">${esc(p.title || 'Lesson')} · ${mastery(p)}%${p.test_date && p.test_date >= today() ? ` · 📅 ${fmtD(p.test_date)}` : ''}</span>${bar(mastery(p))}</div>`).join('')}</div>`;
+  return `<section class="card" style="gap:6px"><span class="h3">Today</span>
+    <span class="small bold">${reviewed} card${reviewed === 1 ? '' : 's'} reviewed · ${d} still due · ${ps.length} lesson${ps.length === 1 ? '' : 's'} · ${ms.length} text${ms.length === 1 ? '' : 's'} by heart</span>
+    ${memoSummaryLine()}</section>`;
 }
 export function studyStats(from, to) {
   const inR = ts => { const d = localDay(ts); return d >= from && d <= to; };

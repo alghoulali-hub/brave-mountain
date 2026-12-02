@@ -1,6 +1,7 @@
 // Study Pack: photo of a book page → lesson pack (summary, key points, flashcards, quiz) + spaced review.
 import { sb, state, esc, kid, P, today, addDays, localDay, render, toast, run, loadAll } from './core.js';
 import { ic } from './icons.js';
+import { memoListSection, memoView, memoPractice, memoDueCount, memoSummaryLine } from './memorize.js';
 
 const INTERVAL = [0, 1, 2, 4, 7, 14];          // days until the card comes back, by box
 const SESSION = 10;                             // cards per review round (short rounds for focus)
@@ -27,21 +28,21 @@ const timerPill = () => { try { const t = JSON.parse(localStorage.getItem('brave
 
 // ───────── entry points ─────────
 export function studyEntryCard() {
-  const d = due().length, n = packs().filter(p => p.status === 'ready').length;
+  const d = due().length + memoDueCount(), n = packs().filter(p => p.status === 'ready').length + (state.d.memos || []).filter(m => m.status === 'ready').length;
   return `<section class="card" style="flex-direction:row;align-items:center;gap:14px">
     <span style="font-size:34px" aria-hidden="true">📸</span>
     <div class="col tight grow"><span class="bold">Study a lesson</span>
-      <span class="small muted bold">${d ? `${d} card${d === 1 ? '' : 's'} to review today` : n ? `${n} lesson${n === 1 ? '' : 's'} · all reviewed ✓` : 'Take a photo of your book page'}</span></div>
+      <span class="small muted bold">${d ? `${d} thing${d === 1 ? '' : 's'} to practise today` : n ? `${n} lesson${n === 1 ? '' : 's'} · all done for today ✓` : 'Cards, quizzes and learning by heart'}</span></div>
     <button class="btn sm ${d ? 'primary' : 'ghost'}" data-act="studyOpen">${d ? 'Review' : 'Open'}</button></section>`;
 }
-export const dueCount = () => due().length;
+export const dueCount = () => due().length + memoDueCount();
 
 export function studyView(inParent = false) {
   const u = ui();
   const back = isParent() ? 'today' : 'focus';
-  const views = { list, new: newPack, pack: packView, review, quiz };
+  const views = { list, new: newPack, pack: packView, review, quiz, memo: memoView, mpractice: memoPractice };
   const inner = (views[u.view] || list)();
-  const top = `<header class="row between"><div class="row"><button class="icon-btn" data-act="${u.view === 'list' ? 'tab' : 'studyBack'}" data-tab="${back}" aria-label="Back">${ic.back()}</button><span class="h1">${u.view === 'review' ? 'Review' : u.view === 'new' ? 'New lesson' : 'Study'}</span></div>${timerPill()}</header>`;
+  const top = `<header class="row between"><div class="row"><button class="icon-btn" data-act="${u.view === 'list' ? 'tab' : 'studyBack'}" data-tab="${back}" aria-label="Back">${ic.back()}</button><span class="h1">${u.view === 'review' ? 'Review' : u.view === 'new' ? 'New lesson' : u.view === 'memo' || u.view === 'mpractice' ? 'Learn by heart' : 'Study'}</span></div>${timerPill()}</header>`;
   return inParent ? top + inner : `<div class="screen">${top}${inner}</div>`;
 }
 
@@ -56,8 +57,9 @@ function list() {
       <button class="btn primary block" data-act="studyReview">Start review</button></section>`
     : ps.some(p => p.status === 'ready') ? `<section class="card soft center" style="align-items:center"><span style="font-size:30px">✅</span><span class="bold">All reviewed for today!</span><span class="small muted">Your cards come back in a few days so you don't forget them.</span></section>` : ''}
     ${tests.length ? `<section class="card" style="background:#FFF6E3;box-shadow:none">${tests.map(p => `<span class="small bold">📅 Test ${daysTo(p.test_date) === 0 ? 'today' : daysTo(p.test_date) === 1 ? 'tomorrow' : 'on ' + fmtD(p.test_date)}: <span dir="auto">${esc(p.title || p.subject || 'Lesson')}</span></span>`).join('')}</section>` : ''}
-    <button class="btn ${d.length ? 'ghost' : 'primary'} block" data-act="studyNew">📸 New lesson from a photo</button>
-    <section class="col" style="gap:10px"><h2 class="h2">My lessons</h2>
+    <div class="row" style="gap:10px"><button class="btn ${d.length ? 'ghost' : 'primary'} grow" data-act="studyNew" data-mode="cards">🃏 New lesson</button><button class="btn ${d.length ? 'ghost' : 'primary'} grow" data-act="studyNew" data-mode="memorize">🧠 Learn by heart</button></div>
+    ${memoListSection()}
+    <section class="col" style="gap:10px"><h2 class="h2">🃏 My lessons</h2>
       ${ps.map(p => p.status === 'reading' ? `<div class="list-item"><span class="spin" aria-hidden="true">⏳</span><span class="grow col tight"><span class="bold">Reading your page…</span><span class="tiny muted">Usually under a minute. You can leave this screen.</span></span></div>`
         : p.status === 'error' ? `<div class="list-item" style="align-items:flex-start"><span aria-hidden="true">⚠️</span><span class="grow col tight wrap-any"><span class="bold">Couldn't make this lesson</span><span class="small">${esc(p.error || '')}</span></span><button class="icon-btn" style="background:var(--soft);width:36px;height:36px" data-act="studyDelPack" data-p="${p.id}" aria-label="Remove">${ic.close(16)}</button></div>`
         : `<button class="list-item" style="text-align:left;width:100%;border:none;cursor:pointer" data-act="studyPack" data-p="${p.id}">
@@ -73,20 +75,25 @@ const subjectEmoji = s => ({ Math: '➗', Science: '🔬', Arabic: '📗', Frenc
 function newPack() {
   const u = ui(); const imgs = u.imgs || [];
   if (u.sending) return `<section class="card" style="align-items:center;text-align:center;gap:12px;padding:28px 16px"><span class="spin" style="font-size:44px">📖</span><span class="h2">Sending your page…</span><span class="small muted">Then it takes about a minute to read it and make your cards.</span></section>`;
-  return `<section class="card" style="gap:12px">
+  const memo = u.mode === 'memorize';
+  return `<div class="seg"><button data-act="studyMode" data-v="cards" class="${memo ? '' : 'on'}">🃏 Understand it</button><button data-act="studyMode" data-v="memorize" class="${memo ? 'on' : ''}">🧠 Learn by heart</button></div>
+    <span class="small muted" style="margin-top:-8px">${memo ? 'For poems, definitions, rules or texts you must say word for word. It gets cut into small parts, with the meaning of hard words.' : 'For lessons to understand: a short summary, flashcards and a quiz.'}</span>
+    <section class="card" style="gap:12px">
       <span class="bold">1. Take a photo of the page</span>
       <span class="small muted">Flat page, good light, the whole page inside the photo. Up to 4 pages for one lesson.</span>
       <div class="row" style="gap:10px">
         <label class="btn primary grow" style="cursor:pointer">📷 Camera<input type="file" accept="image/*" capture="environment" data-change="studyPhoto" hidden></label>
         <label class="btn ghost grow" style="cursor:pointer">🖼️ Gallery<input type="file" accept="image/*" multiple data-change="studyPhoto" hidden></label>
       </div>
+      <details ${u.typed ? 'open' : ''}><summary class="small bold" style="cursor:pointer">✍️ Or type / paste the text instead</summary>
+        <textarea class="input" id="study-typed" rows="5" dir="auto" maxlength="4000" data-change="studyTyped" placeholder="Type or paste the text here" style="margin-top:8px">${esc(u.typed || '')}</textarea></details>
       ${imgs.length ? `<div class="row wrap" style="gap:10px">${imgs.map((im, i) => `<div style="position:relative;width:84px;height:110px;border-radius:12px;overflow:hidden;background:var(--soft)"><img src="data:${im.media_type};base64,${im.data}" alt="Page ${i + 1}" style="width:100%;height:100%;object-fit:cover">
         <button class="icon-btn" style="position:absolute;top:4px;right:4px;width:28px;height:28px;background:rgba(255,255,255,.9)" data-act="studyRmPhoto" data-i="${i}" aria-label="Remove page ${i + 1}">${ic.close(14)}</button>
         <span class="tiny bold" style="position:absolute;bottom:4px;left:6px;background:rgba(255,255,255,.9);border-radius:6px;padding:0 5px">${i + 1}</span></div>`).join('')}</div>` : ''}
     </section>
     <section class="card" style="gap:10px"><span class="bold">2. Which subject? <span class="muted small">(optional)</span></span>
       <div class="row wrap" style="gap:8px">${SUBJECTS.map(s => `<button class="pill ${u.subject === s ? 'on' : ''}" data-act="studySubject" data-v="${s}">${subjectEmoji(s)} ${s}</button>`).join('')}</div></section>
-    <button class="btn primary block" data-act="studySend" ${imgs.length ? '' : 'disabled'}>✨ Make my lesson cards${imgs.length > 1 ? ` (${imgs.length} pages)` : ''}</button>
+    <button class="btn primary block" data-act="studySend">✨ ${memo ? 'Prepare it to learn by heart' : 'Make my lesson cards'}${imgs.length > 1 ? ` (${imgs.length} pages)` : ''}</button>
     <span class="tiny muted center">The photo is read by an AI to make your cards. Only the text from the page is used, and the photo isn't saved.</span>`;
 }
 
@@ -189,11 +196,12 @@ function quiz() {
 // ───────── parent: summary on Today ─────────
 export function parentStudyLine() {
   const ps = packs().filter(p => p.status === 'ready');
-  if (!ps.length) return `<button class="btn sm ghost" data-act="studyOpen">📸 Study packs: make one from a book photo</button>`;
+  if (!ps.length && !(state.d.memos || []).some(m => m.status === 'ready')) return `<button class="btn sm ghost" data-act="studyOpen">📸 Study: cards, quizzes and learning by heart</button>`;
   const reviewed = cards().filter(c => c.last_review && localDay(c.last_review) === today()).length;
   const d = due().length;
   return `<div class="col tight" style="gap:6px"><div class="row between"><span class="small bold">📸 Study packs</span><button class="btn sm ghost" data-act="studyOpen">Open</button></div>
     <span class="tiny muted bold">${ps.length} lesson${ps.length === 1 ? '' : 's'} · ${reviewed} card${reviewed === 1 ? '' : 's'} reviewed today · ${d} still due</span>
+    ${memoSummaryLine()}
     ${ps.slice(0, 3).map(p => `<div class="col tight"><span class="tiny bold wrap-any" dir="auto">${esc(p.title || 'Lesson')} · ${mastery(p)}%${p.test_date && p.test_date >= today() ? ` · 📅 ${fmtD(p.test_date)}` : ''}</span>${bar(mastery(p))}</div>`).join('')}</div>`;
 }
 export function studyStats(from, to) {
@@ -221,8 +229,10 @@ function startRound(ids) {
 }
 export const studyActions = {
   studyOpen: () => { state.tab = 'study'; state.ui.study = { view: 'list' }; render(); window.scrollTo(0, 0); },
-  studyBack: () => { const u = ui(); try { speechSynthesis.cancel(); } catch {} u.view = (u.view === 'quiz' || (u.view === 'review' && u.fromPack)) && u.packId ? 'pack' : 'list'; u.fromPack = false; render(); window.scrollTo(0, 0); },
-  studyNew: () => { Object.assign(ui(), { view: 'new', imgs: [], subject: null, sending: false }); render(); },
+  studyBack: () => { const u = ui(); try { speechSynthesis.cancel(); } catch {} u.view = u.view === 'mpractice' ? 'memo' : (u.view === 'quiz' || (u.view === 'review' && u.fromPack)) && u.packId ? 'pack' : 'list'; if (u.view === 'memo') u.ms = null; u.fromPack = false; render(); window.scrollTo(0, 0); },
+  studyNew: el => { Object.assign(ui(), { view: 'new', imgs: [], subject: null, sending: false, typed: '', mode: el?.dataset?.mode || ui().mode || 'cards' }); render(); },
+  studyMode: el => { ui().mode = el.dataset.v; render(); },
+  studyTyped: el => { ui().typed = el.value; },
   studySubject: el => { const u = ui(); u.subject = u.subject === el.dataset.v ? null : el.dataset.v; render(); },
   async studyPhoto(el) {
     const u = ui(); u.imgs ||= [];
@@ -233,16 +243,19 @@ export const studyActions = {
   },
   studyRmPhoto: el => { ui().imgs.splice(+el.dataset.i, 1); render(); },
   async studySend() {
-    const u = ui(); if (!u.imgs?.length || u.sending) return;
+    const u = ui(); if (u.sending) return;
+    const typed = (document.getElementById('study-typed')?.value || u.typed || '').trim();
+    if (!u.imgs?.length && typed.length < 10) return toast('Take a photo of the page, or type the text');
     u.sending = true; render();
-    const { data, error } = await sb.functions.invoke('study-pack', { body: { images: u.imgs, subject: u.subject || '' } });
+    const { data, error } = await sb.functions.invoke('study-pack', { body: { images: typed ? [] : u.imgs, text: typed, subject: u.subject || '', mode: u.mode === 'memorize' ? 'memorize' : 'cards' } });
     u.sending = false;
     if (error) {
       let msg = 'Could not send. Check the internet and try again.';
       try { const j = await error.context.json(); if (j.error === 'not_configured') msg = `Study packs are not switched on yet. ${isParent() ? 'Add the Claude API key in Supabase (see the guide).' : 'Ask ' + P() + '.'}`; else if (j.message) msg = j.message; } catch {}
       toast(msg); render(); return;
     }
-    Object.assign(u, { view: 'pack', packId: data.id, tab: 'learn', imgs: [] });
+    if (data.mode === 'memorize') Object.assign(u, { view: 'memo', memoId: data.id, mtab: 'practice', imgs: [], typed: '' });
+    else Object.assign(u, { view: 'pack', packId: data.id, tab: 'learn', imgs: [], typed: '' });
     await reload();
   },
   studyPack: el => { Object.assign(ui(), { view: 'pack', packId: el.dataset.p, tab: 'learn', edit: null }); render(); window.scrollTo(0, 0); },

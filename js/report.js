@@ -4,6 +4,7 @@ import { state, esc, kid, P, fillP, today, addDays, localDay, paths, stepsOf, cu
 import { foodMissions } from './food.js';
 import { ic } from './icons.js';
 import { studyStats } from './study.js';
+import { memoPct } from './memorize.js';
 
 const C = { ink: '#1B2559', muted: '#5B6585', line: '#E6E9F2', soft: '#F3F5FB', primary: '#3A4FD8', primarySoft: '#E4E8FB', sun: '#FFB020', sunSoft: '#FFE3A6', teal: '#0B7A70', tealSoft: '#D5EFEC', rose: '#B4366B', roseSoft: '#F8DCE8' };
 const NOTE_KEY = 'brave-report-note';
@@ -66,7 +67,8 @@ function stats(from, to) {
     behPct: pct(behDone, behExp), behDone, behExp,
     calm, focusDone: focus.filter(s => s.completed), focusMin: focus.filter(s => s.completed).reduce((s, x) => s + x.minutes, 0), focusStopped: focus.filter(s => !s.completed).length,
     meals, balancedMeals: meals.filter(m => balanced(m.groups)).length, foodDone: appr.filter(l => fm.has(l.mission_id)).length,
-    study: studyStats(from, to)
+    study: studyStats(from, to),
+    memo: { steps: ev.filter(e => /^memo:/.test(e.ref || '')).length, recitals: ev.filter(e => /^recite:/.test(e.ref || '')).length, texts: (state.d.memos || []).filter(m => m.status === 'ready'), recs: (state.d.memoRecs || []).filter(r => inR(localDay(r.created_at))).length }
   };
 }
 
@@ -286,6 +288,10 @@ function narrative(P0) {
     const top = [...st.packs].sort((a, b) => st.mastery(b) - st.mastery(a))[0];
     out.push(`<b>Studying lessons.</b> ${k} turned ${plural(st.newPacks.length, 'book lesson')} into study cards, reviewed flashcards ${plural(st.cardsReviewed, 'time')}${st.quizzes.length ? ` and finished ${plural(st.quizzes.length, 'quiz', 'quizzes')} (average ${avgQ}% correct)` : ''}.${top && st.mastery(top) ? ` Best learned so far: "${esc(top.title || 'a lesson')}" at ${st.mastery(top)}%.` : ''} Cards come back after 1, 2, 4 and 7 days, which helps the lesson stay in long-term memory.`);
   }
+  if (s.memo.steps || s.memo.recitals) {
+    const mt = s.memo.texts;
+    out.push(`<b>Learning by heart.</b> ${k} practised word-for-word memorizing ${plural(s.memo.steps, 'time')}${s.memo.recitals ? ` and said a whole text by heart ${plural(s.memo.recitals, 'time')}` : ''}${s.memo.recs ? `, recording himself ${plural(s.memo.recs, 'time')}` : ''}. ${mt.length ? `Progress: ${mt.slice(0, 3).map(m => `"${esc(m.title || 'text')}" ${memoPct(m)}%`).join(', ')}.` : ''} Texts are learned in small parts, with words fading away step by step, and each part is repeated after 1, 2, 4 and 7 days.`);
+  }
   if (s.meals.length || s.foodDone) out.push(`<b>Healthy eating.</b> ${plural(s.meals.length, 'plate')} logged, ${s.balancedMeals} of them balanced (fruit or vegetable + protein), and ${plural(s.foodDone, 'food mission')} completed. We praise habits, not weight.`);
 
   // close
@@ -376,6 +382,10 @@ export function buildReport() {
   ${s.study.packs.length ? `<section class="rp-card"><h2>Lessons studied</h2><p class="rp-small">Made from photos of his book pages. "Learned" grows each time he remembers a card on a later day.</p>
     ${s.study.packs.slice(0, 8).map(pk => { const m = s.study.mastery(pk); const qs = s.study.quizzes.filter(z => z.pack_id === pk.id); return `<div class="rp-path"><div class="rp-row"><b dir="auto">${esc(pk.title || 'Lesson')}</b><span class="rp-muted">${esc(pk.subject || '')}${qs.length ? ` · best quiz ${Math.max(...qs.map(z => z.score))}/${qs[0].total}` : ''}${pk.test_date ? ` · test ${fmtD(pk.test_date)}` : ''}</span></div>
       <div class="rp-hbar" style="grid-template-columns:1fr 44px"><div><i style="width:${m}%;background:${m >= 80 ? C.teal : C.primary}"></i></div><b>${m}%</b></div></div>`; }).join('')}</section>` : ''}
+
+  ${s.memo.texts.length ? `<section class="rp-card"><h2>Learning by heart</h2><p class="rp-small">Poems, definitions and texts learned word for word, part by part.</p>
+    ${s.memo.texts.slice(0, 8).map(m => { const v = memoPct(m); const n = (m.chunks || []).length; const done = (m.chunks || []).filter((_, i) => ((m.progress || {})[i] || {}).lv >= 5).length; return `<div class="rp-path"><div class="rp-row"><b dir="auto">${esc(m.title || 'Text')}</b><span class="rp-muted">${done} of ${n} parts by heart${m.box ? ` · said in full ${plural(m.box, 'time')}` : ''}${m.test_date ? ` · test ${fmtD(m.test_date)}` : ''}</span></div>
+      <div class="rp-hbar" style="grid-template-columns:1fr 44px"><div><i style="width:${v}%;background:${v === 100 ? C.teal : C.primary}"></i></div><b>${v}%</b></div></div>`; }).join('')}</section>` : ''}
 
   ${s.meals.length ? `<section class="rp-card"><h2>Healthy plates</h2>${barChart(s.days, s.days.map(d => s.meals.filter(m => m.day === d && balanced(m.groups)).length), { color: C.teal, label: 'Balanced plates per day', avgLine: false })}<p class="rp-small">${s.balancedMeals} of ${s.meals.length} plates were balanced.</p></section>` : ''}
 

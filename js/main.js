@@ -36,9 +36,10 @@ async function start() {
   const { feedActions } = await import('./feed.js');
   const { focusActions, startTicker } = await import('./focus.js');
   const { reportActions } = await import('./report.js');
+  const { studyActions } = await import('./study.js');
 
   const actions = {
-    ...authActions, ...childActions, ...parentActions, ...pushActions, ...foodActions, ...lockActions, ...feedActions, ...focusActions, ...reportActions,
+    ...authActions, ...childActions, ...parentActions, ...pushActions, ...foodActions, ...lockActions, ...feedActions, ...focusActions, ...reportActions, ...studyActions,
     tab: el => { state.tab = el.dataset.tab; state.modal = null; render(); window.scrollTo(0, 0); },
     closeModal: () => { state.modal = null; render(); },
     async pinForgot() { state.locked = false; state.ui.lock = null; await actions.signOut(); toast('Sign in with your email and password.'); },

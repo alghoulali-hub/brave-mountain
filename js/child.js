@@ -9,6 +9,7 @@ import { pushCard } from './push.js';
 import { childFoodView } from './food.js';
 import { bellButton, feedModal } from './feed.js';
 import { focusCard, focusView } from './focus.js';
+import { studyView } from './study.js';
 
 const ui = () => (state.ui.kid ||= { path: 'school', tier: 'daily', feeling: null });
 const seenKey = g => `brave-seen-${g.id}`;
@@ -23,7 +24,7 @@ const seen = g => {
 // ───────── shell ─────────
 export function childView() {
   const tab = state.tab || 'mountain';
-  const views = { mountain, calm, food: childFoodView, rewards, tonight, focus: focusView };
+  const views = { mountain, calm, food: childFoodView, rewards, tonight, focus: focusView, study: () => studyView() };
   const body = (views[tab] || mountain)();
   const night = new Date().getHours() >= 19 || new Date().getHours() < 5;
   const tabs = [

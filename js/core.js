@@ -4,7 +4,7 @@ export const sb = window.supabase.createClient(cfg.url, cfg.key, {
   auth: { persistSession: true, autoRefreshToken: true, storageKey: 'brave-auth' }
 });
 export const KID_DOMAIN = 'kids.brave-family.app';
-export const APP_VERSION = '3.0 · 25 Nov';
+export const APP_VERSION = '3.1 · 2 Dec';
 
 export const state = {
   session: null,
@@ -105,7 +105,10 @@ export async function loadAll() {
     meals: q('meals', x => x.gte('day', since)),
     activity: q('activity', x => x.order('created_at', { ascending: false }).limit(80)),
     study: q('study_tasks', x => x.gte('day', since)),
-    focus: q('focus_sessions', x => x.gte('started_at', since + 'T00:00:00').order('started_at'))
+    focus: q('focus_sessions', x => x.gte('started_at', since + 'T00:00:00').order('started_at')),
+    packs: q('study_packs', x => x.order('created_at', { ascending: false }).limit(80)),
+    cards: q('study_cards', x => x.order('sort').limit(3000)),
+    quizzes: q('quiz_attempts', x => x.gte('created_at', since + 'T00:00:00').order('created_at'))
   };
   if (parent) {
     jobs.accommodations = q('accommodations', x => x.order('sort'));
@@ -125,6 +128,7 @@ export async function loadAll() {
   d.activity = d.activity || [];
   d.study = d.study || [];
   d.focus = d.focus || [];
+  d.packs = d.packs || []; d.cards = d.cards || []; d.quizzes = d.quizzes || [];
   state.d = d;
 }
 
@@ -137,7 +141,7 @@ let channel = null;
 export function subscribe() {
   if (channel) sb.removeChannel(channel);
   channel = sb.channel('family-' + state.profile.family_id);
-  ['point_events', 'brave_attempts', 'attendance', 'mission_logs', 'hearts', 'gifts', 'redemptions', 'calm_uses', 'wishes', 'ladders', 'meals', 'activity', 'study_tasks', 'focus_sessions']
+  ['point_events', 'brave_attempts', 'attendance', 'mission_logs', 'hearts', 'gifts', 'redemptions', 'calm_uses', 'wishes', 'ladders', 'meals', 'activity', 'study_tasks', 'focus_sessions', 'study_packs', 'study_cards', 'quiz_attempts']
     .forEach(t => channel.on('postgres_changes', { event: '*', schema: 'public', table: t }, scheduleReload));
   channel.subscribe();
 }

@@ -9,6 +9,7 @@ import { pushCard } from './push.js';
 import { pinCard, hasPin } from './lock.js';
 import { bellButton, feedModal } from './feed.js';
 import { reportView } from './report.js';
+import { studyView } from './study.js';
 import { parentHomeworkCard, focusProgress, focusReportLine } from './focus.js';
 import { parentFoodCard, parentHealthSection, foodReportLines, foodMissions } from './food.js';
 
@@ -24,10 +25,10 @@ const noonOf = day => new Date(day + 'T12:00:00').toISOString();
 
 export function parentView() {
   const tab = state.tab || 'today';
-  const views = { today: todayTab, plan: planTab, progress: progressTab, gifts: giftsTab, settings: settingsTab, report: () => reportView(head) };
+  const views = { today: todayTab, plan: planTab, progress: progressTab, gifts: giftsTab, settings: settingsTab, report: () => reportView(head), study: () => studyView(true) };
   const pending = state.d.attempts.filter(a => a.result == null).length + state.d.logs.filter(l => l.status === 'pending').length
     + state.d.redemptions.filter(r => r.status === 'claimed').length;
-  const navTab = tab === 'report' ? 'progress' : tab;
+  const navTab = tab === 'report' ? 'progress' : tab === 'study' ? 'today' : tab;
   const tabs = [['today', 'Today', ic.today(24)], ['plan', 'Plan', ic.mountain(24)], ['progress', 'Progress', ic.chart(24)], ['gifts', 'Rewards', ic.gift(24)], ['settings', 'Settings', ic.cog(24)]];
   return `<div class="screen parent">${(views[tab] || todayTab)()}</div>
     <nav class="tabbar" aria-label="Parent"><div class="inner">${tabs.map(([k, l, i]) =>

@@ -3,6 +3,7 @@
 import { state, esc, kid, P, fillP, today, addDays, localDay, paths, stepsOf, currentStep, appliesOn, routineMissions, behaviourMissions, PARTS, isWeekend, render, toast } from './core.js';
 import { foodMissions } from './food.js';
 import { ic } from './icons.js';
+import { studyStats } from './study.js';
 
 const C = { ink: '#1B2559', muted: '#5B6585', line: '#E6E9F2', soft: '#F3F5FB', primary: '#3A4FD8', primarySoft: '#E4E8FB', sun: '#FFB020', sunSoft: '#FFE3A6', teal: '#0B7A70', tealSoft: '#D5EFEC', rose: '#B4366B', roseSoft: '#F8DCE8' };
 const NOTE_KEY = 'brave-report-note';
@@ -64,7 +65,8 @@ function stats(from, to) {
     asleep: nights(asleep), night: nights(night), hasSleep: !!(asleep || night), nightsCount: days.filter(d => d < today() || d === today()).length,
     behPct: pct(behDone, behExp), behDone, behExp,
     calm, focusDone: focus.filter(s => s.completed), focusMin: focus.filter(s => s.completed).reduce((s, x) => s + x.minutes, 0), focusStopped: focus.filter(s => !s.completed).length,
-    meals, balancedMeals: meals.filter(m => balanced(m.groups)).length, foodDone: appr.filter(l => fm.has(l.mission_id)).length
+    meals, balancedMeals: meals.filter(m => balanced(m.groups)).length, foodDone: appr.filter(l => fm.has(l.mission_id)).length,
+    study: studyStats(from, to)
   };
 }
 
@@ -278,6 +280,12 @@ function narrative(P0) {
 
   // focus + food
   if (s.focusDone.length || s.focusStopped) out.push(`<b>Homework focus.</b> ${k} finished ${plural(s.focusDone.length, 'focus sprint')} (${s.focusMin} minutes of focused work)${s.focusStopped ? ` and stopped ${plural(s.focusStopped, 'sprint')} early` : ''}. Sprints are ${state.family?.focus_minutes || 10} minutes with ${state.family?.break_minutes || 3}-minute movement breaks.`);
+  const st = s.study;
+  if (st.cardsReviewed || st.quizzes.length || st.newPacks.length) {
+    const avgQ = st.quizzes.length ? Math.round(100 * st.quizzes.reduce((a, q) => a + q.score / q.total, 0) / st.quizzes.length) : null;
+    const top = [...st.packs].sort((a, b) => st.mastery(b) - st.mastery(a))[0];
+    out.push(`<b>Studying lessons.</b> ${k} turned ${plural(st.newPacks.length, 'book lesson')} into study cards, reviewed flashcards ${plural(st.cardsReviewed, 'time')}${st.quizzes.length ? ` and finished ${plural(st.quizzes.length, 'quiz', 'quizzes')} (average ${avgQ}% correct)` : ''}.${top && st.mastery(top) ? ` Best learned so far: "${esc(top.title || 'a lesson')}" at ${st.mastery(top)}%.` : ''} Cards come back after 1, 2, 4 and 7 days, which helps the lesson stay in long-term memory.`);
+  }
   if (s.meals.length || s.foodDone) out.push(`<b>Healthy eating.</b> ${plural(s.meals.length, 'plate')} logged, ${s.balancedMeals} of them balanced (fruit or vegetable + protein), and ${plural(s.foodDone, 'food mission')} completed. We praise habits, not weight.`);
 
   // close
@@ -318,6 +326,7 @@ export function buildReport() {
   ];
   if (s.hasSleep) tiles.splice(5, 0, ['Own bed', s.asleep ?? s.night ?? 0, p && change(perWeek(q.asleep ?? 0, q), perWeek(p.asleep ?? 0, p), { dec: 1 }), `nights of ${s.days.length}`]);
   if (s.focusDone.length) tiles.push(['Focus', s.focusMin + ' min', null, plural(s.focusDone.length, 'sprint')]);
+  if (s.study.cardsReviewed || s.study.quizzes.length) tiles.push(['Study cards', s.study.cardsReviewed, p && change(perWeek(q.study.cardsReviewed, q), perWeek(p.study.cardsReviewed, p)), `${plural(s.study.quizzes.length, 'quiz', 'quizzes')} done`]);
   const ptsByDay = s.days.map(d => s.earned.filter(e => localDay(e.created_at) === d).reduce((a, e) => a + e.points, 0));
   const fearCharts = paths().map(l => { const c = fearChart(l, s.from); return c ? `<div class="rp-sub">${esc(l.title)}</div>${c}` : ''; }).join('');
   const calmTools = Object.entries(s.calm.reduce((a, c) => (a[c.tool] = (a[c.tool] || 0) + 1, a), {})).sort((a, b) => b[1] - a[1]);
@@ -363,6 +372,10 @@ export function buildReport() {
   ${s.calm.length ? `<section class="rp-card"><h2>Calm Corner</h2><div class="rp-two"><div><div class="rp-sub">Tools used</div>${hbars(calmTools, C.teal)}</div><div><div class="rp-sub">Time of day</div>${hbars(Object.entries(calmTime), C.primary)}</div></div></section>` : ''}
 
   ${s.focusDone.length || s.focusStopped ? `<section class="rp-card"><h2>Homework focus</h2>${barChart(s.days, s.days.map(d => s.focusDone.filter(x => localDay(x.started_at) === d).reduce((a, x) => a + x.minutes, 0)), { color: C.primary, unit: ' min', label: 'Focus minutes per day' })}</section>` : ''}
+
+  ${s.study.packs.length ? `<section class="rp-card"><h2>Lessons studied</h2><p class="rp-small">Made from photos of his book pages. "Learned" grows each time he remembers a card on a later day.</p>
+    ${s.study.packs.slice(0, 8).map(pk => { const m = s.study.mastery(pk); const qs = s.study.quizzes.filter(z => z.pack_id === pk.id); return `<div class="rp-path"><div class="rp-row"><b dir="auto">${esc(pk.title || 'Lesson')}</b><span class="rp-muted">${esc(pk.subject || '')}${qs.length ? ` · best quiz ${Math.max(...qs.map(z => z.score))}/${qs[0].total}` : ''}${pk.test_date ? ` · test ${fmtD(pk.test_date)}` : ''}</span></div>
+      <div class="rp-hbar" style="grid-template-columns:1fr 44px"><div><i style="width:${m}%;background:${m >= 80 ? C.teal : C.primary}"></i></div><b>${m}%</b></div></div>`; }).join('')}</section>` : ''}
 
   ${s.meals.length ? `<section class="rp-card"><h2>Healthy plates</h2>${barChart(s.days, s.days.map(d => s.meals.filter(m => m.day === d && balanced(m.groups)).length), { color: C.teal, label: 'Balanced plates per day', avgLine: false })}<p class="rp-small">${s.balancedMeals} of ${s.meals.length} plates were balanced.</p></section>` : ''}
 

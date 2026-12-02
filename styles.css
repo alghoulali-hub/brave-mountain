@@ -175,3 +175,9 @@ textarea.input { min-height: 96px; resize: vertical; }
 .wish-link { color: var(--primary); text-decoration: none; overflow-wrap: anywhere; word-break: break-all; display: block; min-width: 0; }
 .wish-link:active { opacity: .7; }
 .list-item .grow, .card .grow { min-width: 0; overflow-wrap: anywhere; }
+
+/* Study packs */
+.tag.teal { background: var(--teal-bg); color: var(--teal); }
+.spin { display: inline-block; animation: brave-spin 1.6s ease-in-out infinite; }
+@keyframes brave-spin { 0%,100% { transform: rotate(-12deg) scale(1); } 50% { transform: rotate(12deg) scale(1.08); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }

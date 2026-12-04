@@ -5,7 +5,7 @@ import { ic } from './icons.js';
 import { say, stopVoice } from './voice.js';
 
 const REVIEW = [1, 2, 4, 7, 14, 30];             // days between reviews of a learned part / the whole text
-const LEVELS = ['Listen & read', 'Some words hidden', 'Half hidden', 'First letters', 'By heart'];
+const LEVELS = ['Listen & read', 'Some words hidden', 'I start, you finish', 'First letters', 'By heart'];
 const HIDE = [0, 0.3, 0.6, 1, 1];
 const LANG = { ar: 'ar-SA', fr: 'fr-FR', en: 'en-US' };
 const MOVES = ['Stretch up high', 'Take 3 slow breaths', 'Shake your hands', 'Drink some water'];
@@ -16,6 +16,11 @@ const isParent = () => state.profile?.role === 'parent';
 const reload = async () => { await loadAll(); render(); };
 const prog = (m, i) => (m.progress || {})[i] || { lv: 0 };
 const DONE = 5; // levels 0–4 are steps; 5 = learned by heart
+// After the first "by heart" success a part waits until the next day (p.wait) to be locked in:
+// saying it again from memory after a night's sleep is what makes it stick. Skipped when the test is today or tomorrow.
+const waiting = p => !!p.wait && p.wait > today() && (p.lv || 0) < DONE;
+const lockIn = p => !!p.wait && p.wait <= today() && (p.lv || 0) === 4;
+const rushTest = m => !!m.test_date && daysTo(m.test_date) <= 1;
 const learnedCount = m => (m.chunks || []).filter((_, i) => prog(m, i).lv >= DONE).length;
 export const memoPct = m => { const n = (m.chunks || []).length; return n ? Math.round(100 * (m.chunks.reduce((s, _, i) => s + Math.min(DONE, prog(m, i).lv || 0), 0)) / (DONE * n)) : 0; };
 const STRIP = t => String(t || '').replace(/[ً-ْٓ-ٰٕـ]/g, '');
@@ -35,13 +40,15 @@ export function memoToday(m) {
   if (m.status !== 'ready') return { reviews: 0, next: null, recite: false };
   const cs = m.chunks || [];
   const reviews = cs.filter((_, i) => prog(m, i).lv >= DONE && (prog(m, i).due || today()) <= today()).length;
-  const next = cs.findIndex((_, i) => prog(m, i).lv < DONE);
-  const recite = next === -1 && (!m.due || m.due <= today());
-  return { reviews, next: next === -1 ? null : next, recite };
+  const locks = cs.filter((_, i) => lockIn(prog(m, i))).length;
+  const next = cs.findIndex((_, i) => prog(m, i).lv < DONE && !waiting(prog(m, i)) && !lockIn(prog(m, i)));
+  const allDone = cs.every((_, i) => prog(m, i).lv >= DONE);
+  const recite = allDone && (!m.due || m.due <= today());
+  return { reviews, locks, next: next === -1 ? null : next, recite };
 }
-export const memoDueCount = () => memos().reduce((s, m) => { const t = memoToday(m); return s + t.reviews + (t.next != null ? 1 : 0) + (t.recite ? 1 : 0); }, 0);
+export const memoDueCount = () => memos().reduce((s, m) => { const t = memoToday(m); return s + t.reviews + t.locks + (t.next != null ? 1 : 0) + (t.recite ? 1 : 0); }, 0);
 const perDay = m => { // how many new parts a session should take on, to be ready for the test
-  const left = (m.chunks || []).filter((_, i) => prog(m, i).lv < DONE).length;
+  const left = (m.chunks || []).filter((_, i) => prog(m, i).lv < DONE && !prog(m, i).wait).length;
   if (!m.test_date || m.test_date <= today()) return Math.min(2, left);
   return Math.max(1, Math.min(4, Math.ceil(left / Math.max(1, daysTo(m.test_date) - 1))));
 };
@@ -66,16 +73,31 @@ function marked(m, ci) {
   }).join('');
 }
 // level 1–4 rendering with hidden words; peeked = set of word indexes shown; reveal = show all with hidden ones highlighted
-function hidden(text, level, seed, peeked = [], reveal = false) {
-  const parts = text.split(/(\s+)/); const words = parts.filter((p, i) => i % 2 === 0 && p);
-  const order = rank(words.length, seed); const nHide = Math.ceil(words.length * HIDE[level]);
-  const hide = new Set(level >= 3 ? words.map((_, i) => i) : order.filter(i => (WORD.exec(words[i])?.[2] || '').length >= 2).slice(0, nHide));
+// hard = { wordIndex: times missed } → those words are hidden first (his own tricky words)
+// level 2 = "I start, you finish": the start stays, the end is hidden
+function hideSet(text, level, seed, hard = {}) {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (level >= 3) return new Set(words.map((_, i) => i));
+  if (level === 2) { const nl = text.indexOf('\n'); const from = nl > 0 ? text.slice(0, nl).split(/\s+/).filter(Boolean).length : Math.ceil(words.length / 2); return new Set(words.map((_, i) => i).filter(i => i >= Math.max(1, from))); }
+  const ok = i => (WORD.exec(words[i])?.[2] || '').length >= 2;
+  const mine = Object.keys(hard).map(Number).filter(i => i < words.length && ok(i) && hard[i] > 0).sort((a, b) => hard[b] - hard[a]);
+  const rest = rank(words.length, seed).filter(i => ok(i) && !mine.includes(i));
+  return new Set([...mine, ...rest].slice(0, Math.ceil(words.length * HIDE[level])));
+}
+const cueOf = (m, c) => { // the start of a part, for "I start, you finish"
+  const shown = dt(m, c).split(/\s+/).filter(Boolean); const hs = hideSet(dt(m, c), 2, 0); const n = shown.length - hs.size;
+  const h = heard(c).split(/\s+/).filter(Boolean); return (h.length === shown.length ? h : shown).slice(0, n).join(' ');
+};
+function hidden(text, level, seed, peeked = [], reveal = false, hard = {}, missed = null) {
+  const parts = text.split(/(\s+)/);
+  const hide = hideSet(text, level, seed, hard);
   let wi = 0;
   return parts.map((p, pi) => {
     if (pi % 2 === 1) return p.includes('\n') ? '<br>' : ' ';
     if (!p) return '';
     const i = wi++; const [, lead, core, trail] = WORD.exec(p) || ['', '', p, ''];
     if (!hide.has(i) || !core) return esc(p);
+    if (reveal && missed && !peeked.includes(i)) return `${esc(lead)}<button class="was-hidden${missed.includes(i) ? ' missed' : ''}" data-act="memoMissWord" data-w="${i}" aria-pressed="${missed.includes(i)}">${esc(core)}</button>${esc(trail)}`;
     if (reveal || peeked.includes(i)) return `${esc(lead)}<span class="${reveal && !peeked.includes(i) ? 'was-hidden' : 'peeked'}">${esc(core)}</span>${esc(trail)}`;
     const ar = /[؀-ۿ]/.test(core);
     const face = level === 3 ? esc([...core][0]) + (ar ? 'ـ'.repeat(Math.min(5, [...core].length - 1)) : '·'.repeat(Math.min(6, [...core].length - 1))) : '&nbsp;'.repeat(Math.min(10, [...core].length + 1));
@@ -92,7 +114,7 @@ export function memoListSection() {
       if (m.status === 'reading') return `<div class="list-item"><span class="spin" aria-hidden="true">⏳</span><span class="grow col tight"><span class="bold">Getting your text ready…</span><span class="tiny muted">Usually under a minute.</span></span></div>`;
       if (m.status === 'error') return `<div class="list-item" style="align-items:flex-start"><span aria-hidden="true">⚠️</span><span class="grow col tight wrap-any"><span class="bold">Couldn't prepare this text</span><span class="small">${esc(m.error || '')}</span></span><button class="icon-btn" style="background:var(--soft);width:36px;height:36px" data-act="memoDelete" data-m="${m.id}" aria-label="Remove">${ic.close(16)}</button></div>`;
       const t = memoToday(m), n = (m.chunks || []).length, pct = memoPct(m);
-      const todo = [t.reviews ? `${t.reviews} to repeat` : '', t.next != null ? `learn part ${t.next + 1}` : '', t.recite ? 'say it all' : ''].filter(Boolean).join(' · ');
+      const todo = [t.locks ? `🔒 lock in ${t.locks} part${t.locks === 1 ? '' : 's'}` : '', t.reviews ? `${t.reviews} to repeat` : '', t.next != null ? `learn part ${t.next + 1}` : '', t.recite ? 'say it all' : ''].filter(Boolean).join(' · ');
       return `<button class="list-item" style="text-align:left;width:100%;border:none;cursor:pointer" data-act="memoOpen" data-m="${m.id}">
         <span style="font-size:26px" aria-hidden="true">${m.kind === 'poem' ? '📜' : m.kind === 'definition' || m.kind === 'rule' ? '📐' : '🧠'}</span>
         <span class="grow col tight wrap-any" style="gap:4px"><span class="bold" dir="auto">${esc(m.title || 'By heart')}</span>
@@ -115,15 +137,15 @@ export function memoView() {
     const pd = perDay(m);
     body = `<section class="card" style="gap:12px">
         <div class="row between"><span class="h3">Today</span><span class="small bold muted">${learnedCount(m)} / ${cs.length} by heart</span></div>
-        ${t.reviews || t.next != null || t.recite ? `<span class="small">${[t.reviews ? `🔁 Repeat ${t.reviews} part${t.reviews === 1 ? '' : 's'} you learned` : '', t.next != null ? `🆕 Learn part ${t.next + 1}${pd > 1 ? ` and ${pd - 1} more` : ''}, step by step` : '', t.recite ? '🎤 Say the whole text by heart' : ''].filter(Boolean).join('<br>')}</span>
-          <button class="btn primary block" style="min-height:58px" data-act="memoStart">${t.recite && t.next == null && !t.reviews ? '🎤 Say it all' : '▶️ Start today\'s practice'}</button>`
-        : `<span class="small">✅ All done for today. Your parts come back in a few days so you don't forget them.</span>`}
+        ${t.locks || t.reviews || t.next != null || t.recite ? `<span class="small">${[t.locks ? `🔒 Lock in ${t.locks} part${t.locks === 1 ? '' : 's'} you said by heart yesterday` : '', t.reviews ? `🔁 Repeat ${t.reviews} part${t.reviews === 1 ? '' : 's'} you learned` : '', t.next != null ? `🆕 Learn part ${t.next + 1}${pd > 1 ? ` and ${pd - 1} more` : ''}, step by step` : '', t.recite ? '🎤 Say the whole text by heart' : ''].filter(Boolean).join('<br>')}</span>
+          <button class="btn primary block" style="min-height:58px" data-act="memoStart">${t.recite && t.next == null && !t.reviews && !t.locks ? '🎤 Say it all' : '▶️ Start today\'s practice'}</button>`
+        : `<span class="small">✅ All done for today. ${cs.some((_, i) => waiting(prog(m, i))) ? 'Tomorrow you lock in what you said by heart today. ' : ''}Your parts come back in a few days so you don't forget them.</span>`}
         ${m.test_date && m.test_date >= today() ? `<span class="tiny bold" style="color:var(--sun-ink, #8a5a00)">📅 Test ${daysTo(m.test_date) === 0 ? 'today' : daysTo(m.test_date) === 1 ? 'tomorrow' : 'in ' + daysTo(m.test_date) + ' days'}. ${t.next != null ? `Learn about ${pd} part${pd === 1 ? '' : 's'} a day to be ready.` : 'Keep repeating to stay sharp!'}</span>` : ''}
       </section>
       <section class="card" style="gap:8px"><span class="h3">Your parts</span>
         ${cs.map((c, i) => { const p = prog(m, i); return `<div class="row" style="gap:10px;align-items:flex-start"><span class="tag ${p.lv >= DONE ? 'teal' : p.lv > 0 ? 'primary' : ''}" style="flex-shrink:0;min-width:34px;justify-content:center">${i + 1}</span>
           <span class="grow col tight wrap-any"><span class="small" dir="auto">${esc(dt(m, c).length > 80 ? dt(m, c).slice(0, 78) + '…' : dt(m, c))}</span>
-          <span class="row" style="gap:3px" aria-label="Step ${Math.min(DONE, p.lv || 0)} of ${DONE}">${[1, 2, 3, 4, 5].map(k => `<i style="width:14px;height:6px;border-radius:3px;background:${(p.lv || 0) >= k ? (p.lv >= DONE ? 'var(--teal)' : 'var(--primary)') : 'var(--soft)'}"></i>`).join('')}</span></span>
+          <span class="row" style="gap:3px" aria-label="Step ${Math.min(DONE, p.lv || 0)} of ${DONE}">${[1, 2, 3, 4, 5].map(k => `<i style="width:14px;height:6px;border-radius:3px;background:${(p.lv || 0) >= k ? (p.lv >= DONE ? 'var(--teal)' : 'var(--primary)') : 'var(--soft)'}"></i>`).join('')}${waiting(p) ? '<span class="tiny bold muted" style="margin-left:6px">🔒 lock in tomorrow</span>' : lockIn(p) ? '<span class="tiny bold" style="margin-left:6px;color:var(--primary)">🔒 lock in today</span>' : ''}</span></span>
           ${(m.dad_audio || {})[i] ? `<span class="tag" style="flex-shrink:0" title="${esc(P())}'s voice">👨</span>` : ''}
           <button class="icon-btn" style="background:var(--soft);width:34px;height:34px;flex-shrink:0" data-act="memoSpeak" data-c="${i}" aria-label="Listen to part ${i + 1}">🔊</button>
           ${isParent() ? (ui().rec?.on && ui().rec.target?.part === i ? `<button class="btn sm" style="background:var(--rose);color:#fff;flex-shrink:0" data-act="memoRecStop">⏹ <span id="rec-time">0:00</span></button>`
@@ -178,35 +200,51 @@ function wordSheet(m) {
 // ───────── practice session ─────────
 function buildSession(m) {
   const cs = m.chunks || []; const q = [];
+  cs.forEach((_, i) => { if (lockIn(prog(m, i))) q.push({ type: 'learn', i }); });          // 🔒 yesterday's parts, from memory
   cs.forEach((_, i) => { const p = prog(m, i); if (p.lv >= DONE && (p.due || today()) <= today()) q.push({ type: 'review', i }); });
   let added = 0; const pd = perDay(m);
-  for (let i = 0; i < cs.length && added < pd; i++) if (prog(m, i).lv < DONE) { q.push({ type: 'learn', i }); added++; }
+  for (let i = 0; i < cs.length && added < pd; i++) { const p = prog(m, i); if (p.lv < DONE && !p.wait) { q.push({ type: 'learn', i }); added++; } }
   if (!q.length && memoToday(m).recite) q.push({ type: 'recite' });
-  return { q, done: 0, steps: 0, learned: 0, misses: {}, peek: [], reveal: false, brk: false };
+  return { q, done: 0, steps: 0, learned: 0, half: 0, misses: {}, peek: [], missW: [], reveal: false, brk: false };
 }
+// put an item back a little later, so another part comes in between (spacing beats repeating straight away)
+const later = (s, it, gap) => s.q.splice(Math.min(gap, s.q.length), 0, it);
+const cueText = (m, it) => {
+  if (!it) return '';
+  if (it.type === 'learn' && Math.min(4, prog(m, it.i).lv || 0) === 2) return cueOf(m, m.chunks[it.i]);
+  if ((it.type === 'review' || it.type === 'link') && it.i > 0) return heard(m.chunks[it.i - 1]);
+  return '';
+};
+const sayCue = m => { const t = cueText(m, ui().ms?.q[0]); if (t && !ui().ms?.brk) setTimeout(() => say(t, m.language || 'en'), 250); };
 export function memoPractice() {
   const u = ui(); const m = memo(u.memoId); const s = u.ms;
   if (!m || !s) { u.view = 'memo'; return memoView(); }
+  if (s.brk === 'half') return `<section class="card" style="align-items:center;text-align:center;gap:12px;padding:26px 16px"><span style="font-size:48px">⭐</span><span class="h2">You said it by heart!</span>
+      <span class="small">Tomorrow you'll say it once more to 🔒 lock it in. Sleep does the rest.</span>
+      <span class="small">Mini break: <b>${MOVES[s.done % MOVES.length]}</b></span><button class="btn primary block" data-act="memoGoOn">Keep going</button></section>`;
   if (s.brk) return `<section class="card" style="align-items:center;text-align:center;gap:12px;padding:26px 16px"><span style="font-size:48px">🌟</span><span class="h2">Part learned!</span>
       <span class="small">Mini break: <b>${MOVES[s.done % MOVES.length]}</b></span><button class="btn primary block" data-act="memoGoOn">Keep going</button></section>`;
   const it = s.q[0];
   if (!it) return `<section class="card" style="align-items:center;text-align:center;gap:12px;padding:26px 16px"><span style="font-size:52px">🎉</span><span class="h2">Great memory work!</span>
-      <span class="bold">${s.learned ? `${s.learned} new part${s.learned === 1 ? '' : 's'} by heart · ` : ''}${s.steps} step${s.steps === 1 ? '' : 's'}</span>
+      <span class="bold">${s.learned ? `${s.learned} part${s.learned === 1 ? '' : 's'} locked in 🔒 · ` : ''}${s.half ? `${s.half} said by heart (lock in tomorrow) · ` : ''}${s.steps} step${s.steps === 1 ? '' : 's'}</span>
       <span class="small muted">Sleep helps memory. Tomorrow you'll repeat what you learned today.</span>
       ${memoToday(m).recite ? `<button class="btn primary block" data-act="memoRecite">🎤 Say the whole text</button>` : ''}
       <button class="btn ghost block" data-act="memoFinish">Finish</button></section>`;
   if (it.type === 'recite') return recitePanel(m);
   const cs = m.chunks;
   const lang = LANG[m.language] || 'en-US';
-  if (it.type === 'chain') {
-    const upto = it.upto;
-    return `${top(m, s, `Link parts 1–${upto + 1}`)}
-      <section class="card" style="gap:12px"><span class="tiny bold muted">SAY PARTS 1 TO ${upto + 1} TOGETHER</span>
-        <div dir="auto" style="font-size:19px;line-height:1.9">${cs.slice(0, upto + 1).map((c, i) => `<div>${hidden(dt(m, c), 3, i + 7, [], s.reveal)}</div>`).join('')}</div>
-        ${gradeButtons(s)}</section>`;
-  }
-  const c = cs[it.i]; const p = prog(m, it.i); const lv = it.type === 'review' ? 4 : Math.min(4, p.lv || 0);
-  const head = it.type === 'review' ? `Repeat part ${it.i + 1}` : `Part ${it.i + 1} · ${LEVELS[lv]}`;
+  if (it.type === 'chain') it.type = 'link'; // older sessions
+  const c = cs[it.i]; const p = prog(m, it.i); const lv = it.type === 'review' ? 4 : it.type === 'link' ? 3 : Math.min(4, p.lv || 0);
+  if ((it.type === 'review' || it.type === 'link') && it.i > 0) return `${top(m, s, it.type === 'link' ? `Link part ${it.i} → ${it.i + 1}` : `Repeat part ${it.i + 1}`)}
+    <section class="card" style="gap:12px"><span class="tiny bold muted">🔗 WHAT COMES NEXT?</span>
+      <div class="card soft wrap-any" dir="auto" style="font-size:18px;line-height:1.9;padding:10px 12px">${esc(dt(m, cs[it.i - 1]))}</div>
+      <button class="btn ghost sm" style="align-self:center" data-act="memoSayCue">🔊 Hear it</button>
+      <span class="tiny bold muted">${it.type === 'link' ? 'SAY THE NEXT PART (FIRST LETTERS HELP)' : 'SAY THE NEXT PART BY HEART'}</span>
+      <div class="wrap-any" dir="auto" style="font-size:22px;line-height:2;font-weight:700">${hidden(dt(m, c), lv, it.i * 13 + 3, s.peek, s.reveal, p.hw, s.missW)}</div>
+      ${!s.reveal ? `<span class="tiny muted">Stuck? Tap a gap to peek at one word.</span>` : `<span class="tiny muted">Tap any word you missed, so it comes back more often.</span>`}
+      ${gradeButtons(s)}</section>${wordSheet(m)}`;
+  const lock = it.type === 'learn' && lockIn(p);
+  const head = it.type === 'review' || it.type === 'link' ? `Repeat part ${it.i + 1}` : lock ? `🔒 Lock in part ${it.i + 1}` : `Part ${it.i + 1} · ${LEVELS[lv]}`;
   if (lv === 0) return `${top(m, s, head)}
     <section class="card" style="gap:12px"><span class="tiny bold muted">1. LISTEN · 2. READ IT OUT LOUD TWICE</span>
       <div class="wrap-any" dir="auto" style="font-size:22px;line-height:1.9;font-weight:700">${marked(m, it.i)}</div>
@@ -215,11 +253,11 @@ export function memoPractice() {
       <button class="btn ghost" data-act="memoSpeak" data-c="${it.i}">🔊 Listen</button>
       <button class="btn primary block" style="min-height:58px" data-act="memoGrade" data-v="1">✅ I read it out loud</button></section>${wordSheet(m)}`;
   return `${top(m, s, head)}
-    <section class="card" style="gap:12px"><span class="tiny bold muted">${lv === 4 ? 'SAY IT BY HEART' : 'SAY IT OUT LOUD, FILL THE GAPS'}</span>
-      <div class="wrap-any" dir="auto" style="font-size:22px;line-height:2;font-weight:700">${hidden(dt(m, c), lv, it.i * 13 + 3, s.peek, s.reveal)}</div>
-      ${!s.reveal ? `<span class="tiny muted">Stuck? Tap a gap to peek at one word.</span>` : ''}
+    <section class="card" style="gap:12px"><span class="tiny bold muted">${lock ? 'YESTERDAY YOU LEARNED THIS. SAY IT FROM MEMORY' : lv === 4 ? 'SAY IT BY HEART' : lv === 2 ? 'I START, YOU FINISH: SAY THE REST' : 'SAY IT OUT LOUD, FILL THE GAPS'}</span>
+      <div class="wrap-any" dir="auto" style="font-size:22px;line-height:2;font-weight:700">${hidden(dt(m, c), lv, it.i * 13 + 3, s.peek, s.reveal, p.hw, s.missW)}</div>
+      ${!s.reveal ? `<span class="tiny muted">Stuck? Tap a gap to peek at one word.</span>` : `<span class="tiny muted">Tap any word you missed, so it comes back more often.</span>`}
       ${gradeButtons(s)}
-      <button class="btn ghost sm" style="align-self:center" data-act="memoSpeak" data-c="${it.i}">🔊 Listen</button></section>${wordSheet(m)}`;
+      ${lv === 2 && !s.reveal ? `<button class="btn ghost sm" style="align-self:center" data-act="memoSayCue">🔊 Hear the start</button>` : s.reveal || lv < 4 ? `<button class="btn ghost sm" style="align-self:center" data-act="memoSpeak" data-c="${it.i}">🔊 Listen</button>` : ''}</section>${wordSheet(m)}`;
 }
 function lineMeaning(m, i) {
   const c = m.chunks[i]; if (!c.line) return '';
@@ -426,9 +464,11 @@ export const memoActions = {
   memoSpeak: el => { const m = memo(ui().memoId); const i = +el.dataset.c; const c = m?.chunks[i]; if (c) say(heard(c), m.language || 'en', { dad: (m.dad_audio || {})[i] }); },
   memoSpeakWord: el => { const m = memo(ui().memoId); const c = m?.chunks[+el.dataset.c]; if (!c) return; const x = findWord(c, el.dataset.w); const i = c.t.split(/\s+/).findIndex(t => STRIP(t).includes(STRIP(el.dataset.w))); const hw = heard(c).split(/\s+/); const full = m.language === 'ar' && i >= 0 && hw.length === c.t.split(/\s+/).length ? hw[i] : (m.language === 'ar' && voweled(c) && i >= 0 ? voweled(c).split(/\s+/)[i] : (x?.w || el.dataset.w)); say(full, m.language || 'en', { slow: true }); },
   memoSpeakText: el => { const m = memo(ui().memoId); if (!m) return; if (el.dataset.what === 'explain') say(m.explain || '', m.language || 'en'); else say(m.chunks.map(heard).join('\n'), m.language || 'en'); },
-  memoStart: () => { const u = ui(); const m = memo(u.memoId); u.ms = buildSession(m); u.view = 'mpractice'; render(); window.scrollTo(0, 0); },
-  memoRecite: () => { const u = ui(); u.ms = { q: [{ type: 'recite' }], done: 0, steps: 0, learned: 0, misses: {}, peek: [], reveal: false }; u.view = 'mpractice'; render(); window.scrollTo(0, 0); },
-  memoGoOn: () => { ui().ms.brk = false; render(); },
+  memoStart: () => { const u = ui(); const m = memo(u.memoId); u.ms = buildSession(m); u.view = 'mpractice'; render(); window.scrollTo(0, 0); sayCue(m); },
+  memoSayCue: () => { const m = memo(ui().memoId); const t = cueText(m, ui().ms?.q[0]); if (t) say(t, m.language || 'en'); },
+  memoMissWord: el => { const s = ui().ms; if (!s) return; const i = +el.dataset.w; s.missW = s.missW.includes(i) ? s.missW.filter(x => x !== i) : [...s.missW, i]; render(); },
+  memoRecite: () => { const u = ui(); u.ms = { q: [{ type: 'recite' }], done: 0, steps: 0, learned: 0, half: 0, misses: {}, peek: [], missW: [], reveal: false }; u.view = 'mpractice'; render(); window.scrollTo(0, 0); },
+  memoGoOn: () => { ui().ms.brk = false; render(); sayCue(memo(ui().memoId)); },
   memoFinish: () => { const u = ui(); u.view = 'memo'; u.ms = null; stopVoice(); render(); window.scrollTo(0, 0); },
   memoPeek: el => { const s = ui().ms; if (!s || s.reveal) return; s.peek.push(+el.dataset.w); s.peeked = true; render(); },
   memoCheck: () => { const s = ui().ms; s.reveal = true; render(); },
@@ -437,31 +477,40 @@ export const memoActions = {
   async memoGrade(el) {
     const u = ui(); const m = memo(u.memoId); const s = u.ms; const it = s.q.shift(); const ok = el.dataset.v === '1';
     m.progress = { ...(m.progress || {}) };
-    s.reveal = false; s.peek = []; const peeked = s.peeked; s.peeked = false;
-    if (it.type === 'chain') {
+    // remember his tricky words: peeked words, and words he tapped as missed
+    const tricky = [...new Set([...s.peek, ...(s.missW || [])])];
+    if (it.i != null && tricky.length) { const p0 = { ...prog(m, it.i) }; const hw = { ...(p0.hw || {}) }; tricky.forEach(w => { hw[w] = Math.min(9, (hw[w] || 0) + 1); }); p0.hw = hw; m.progress[it.i] = p0; }
+    if (it.i != null && ok && !tricky.length && prog(m, it.i).hw && (it.type === 'review' || lockIn(prog(m, it.i)))) { const p0 = { ...prog(m, it.i) }; const hw = {}; Object.entries(p0.hw).forEach(([k, v]) => { if (v > 1) hw[k] = v - 1; }); p0.hw = hw; m.progress[it.i] = p0; } // fades once he gets them right on a later day
+    s.reveal = false; s.peek = []; s.missW = []; const peeked = s.peeked; s.peeked = false;
+    if (it.type === 'chain' || it.type === 'link') {
       s.done++;
-      if (ok) { s.steps++; event(m, 'step'); } else if (!it.again) s.q.push({ ...it, again: true });
+      if (ok) { s.steps++; event(m, 'step', it.i ?? null); } else if (!it.again) later(s, { ...it, again: true }, 2);
     } else if (it.type === 'review') {
       const p = { ...prog(m, it.i) }; s.done++;
       if (ok && !peeked) { p.r = (p.r || 0) + 1; p.due = reviewDue(m, p.r); s.steps++; event(m, 'review', it.i); }
-      else { p.lv = 2; p.r = 0; p.due = today(); s.q.unshift({ type: 'learn', i: it.i }); }
+      else { p.lv = 2; p.r = 0; p.due = today(); delete p.wait; later(s, { type: 'learn', i: it.i }, 1); }
       m.progress[it.i] = p;
     } else { // learn
       const p = { ...prog(m, it.i) }; p.lv = p.lv || 0;
       if (ok && !(peeked && p.lv >= 3)) {
-        p.lv++; s.steps++; s.misses[it.i] = 0;
-        if (p.lv >= DONE) { p.lv = DONE; p.r = 0; p.due = reviewDue(m, 0); s.learned++; s.done++; event(m, 'learned', it.i);
-          if (it.i > 0) s.q.unshift({ type: 'chain', upto: it.i });
+        s.steps++; s.misses[it.i] = 0;
+        if (p.lv === 4 && !lockIn(p) && !rushTest(m)) { // first time by heart → lock in tomorrow
+          p.wait = addDays(today(), 1); s.half++; s.done++; event(m, 'step', it.i);
+          if (it.i > 0) later(s, { type: 'link', i: it.i }, 0);
+          s.brk = 'half';
+        } else if (p.lv >= 4) { // locked in (or no time before the test)
+          p.lv = DONE; delete p.wait; p.r = 0; p.due = reviewDue(m, 0); s.learned++; s.done++; event(m, 'learned', it.i);
+          if (it.i > 0) later(s, { type: 'link', i: it.i }, 0);
           s.brk = true;
-        } else { event(m, 'step', it.i); s.q.unshift(it); }
+        } else { p.lv++; event(m, 'step', it.i); later(s, it, 1); }
       } else {
         s.misses[it.i] = (s.misses[it.i] || 0) + 1;
-        if (s.misses[it.i] >= 2 && p.lv > 1) { p.lv--; s.misses[it.i] = 0; toast("Let's make it a bit easier"); }
-        s.q.unshift(it);
+        if (s.misses[it.i] >= 2 && p.lv > 1) { p.lv--; s.misses[it.i] = 0; if (p.lv < 4) delete p.wait; toast("Let's make it a bit easier"); }
+        later(s, it, 2);
       }
-      m.progress[it.i] = p;
+      m.progress[it.i] = { ...p, hw: (m.progress[it.i] || {}).hw ?? p.hw };
     }
-    render(); window.scrollTo(0, 0);
+    render(); window.scrollTo(0, 0); sayCue(m);
     await saveProgress(m);
   },
   async memoReciteDone() {

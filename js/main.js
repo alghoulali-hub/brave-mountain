@@ -110,6 +110,10 @@ async function start() {
     const el = ev.target.closest('[data-change]');
     if (el) perform(el.dataset.change, el, ev);
   });
+  document.addEventListener('input', ev => { // live updates while typing (no re-render)
+    const el = ev.target.closest?.('[data-input]');
+    if (el) perform(el.dataset.input, el, ev);
+  });
   document.addEventListener('keydown', ev => {
     if (ev.key === 'Escape' && state.modal) { state.modal = null; render(); }
     if (ev.key === 'Enter' && ev.target.id === 'wish-text') { ev.preventDefault(); document.getElementById('wish-url')?.focus(); return; }

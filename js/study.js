@@ -76,29 +76,45 @@ function list() {
 const subjectEmoji = s => ({ Math: '➗', Science: '🔬', Arabic: '📗', French: '📘', English: '📕', 'Social studies': '🌍' })[s] || '📚';
 
 // ───────── new pack ─────────
+// Three ways in: a photo (printed or handwritten), pasted text, or a website link.
+// For Learn by heart the text is always shown for checking first, and each line becomes one part.
+const linesOf = t => String(t || '').split(/\n/).map(x => x.trim()).filter(Boolean);
+function partsNote(u) {
+  const n = linesOf(u.typed).length;
+  return u.lineParts !== false && n > 1 ? `🧩 ${n} parts: one per line` : '🧩 The app will cut it into small parts';
+}
 function newPack() {
   const u = ui(); const imgs = u.imgs || [];
-  if (u.sending) return `<section class="card" style="align-items:center;text-align:center;gap:12px;padding:28px 16px"><span class="spin" style="font-size:44px">📖</span><span class="h2">Sending your page…</span><span class="small muted">Then it takes about a minute to read it and make your cards.</span></section>`;
-  const memo = u.mode === 'memorize';
-  return `<div class="seg"><button data-act="studyMode" data-v="cards" class="${memo ? '' : 'on'}">🃏 Understand it</button><button data-act="studyMode" data-v="memorize" class="${memo ? 'on' : ''}">🧠 Learn by heart</button></div>
-    <span class="small muted" style="margin-top:-8px">${memo ? 'For poems, definitions, rules or texts you must say word for word. It gets cut into small parts, with the meaning of hard words.' : 'For lessons to understand: a short summary, flashcards and a quiz.'}</span>
-    <section class="card" style="gap:12px">
-      <span class="bold">1. Take a photo of the page</span>
-      <span class="small muted">Flat page, good light, the whole page inside the photo. Up to 4 pages for one lesson.</span>
+  if (u.sending) return `<section class="card" style="align-items:center;text-align:center;gap:12px;padding:28px 16px"><span class="spin" style="font-size:44px">📖</span><span class="h2">${u.sending === 'read' ? 'Reading the page…' : u.sending === 'url' ? 'Opening the page…' : 'Sending…'}</span><span class="small muted">${u.sending === 'read' ? 'About 30 seconds. Then you can check every word.' : u.sending === 'url' ? 'Looking for the text on that page.' : 'Then it takes about a minute to get it ready.'}</span></section>`;
+  const memo = u.mode === 'memorize'; const src = u.src || 'photo';
+  const srcTabs = `<div class="seg">${[['photo', '📷 Photo'], ['paste', '📋 Paste text'], ['link', '🔗 Web link']].map(([k, l]) => `<button data-act="studySrc" data-v="${k}" class="${src === k ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  let step1 = '';
+  if (src === 'photo') step1 = `<span class="small muted">Flat page, good light, the whole page inside the photo. Up to 4 pages. A screenshot of a website works too (🖼️ Gallery).</span>
       <div class="row" style="gap:10px">
         <label class="btn primary grow" style="cursor:pointer">📷 Camera<input type="file" accept="image/*" capture="environment" data-change="studyPhoto" hidden></label>
         <label class="btn ghost grow" style="cursor:pointer">🖼️ Gallery<input type="file" accept="image/*" multiple data-change="studyPhoto" hidden></label>
       </div>
-      <details ${u.typed ? 'open' : ''}><summary class="small bold" style="cursor:pointer">✍️ Or type / paste the text instead</summary>
-        <textarea class="input" id="study-typed" rows="5" dir="auto" maxlength="4000" data-change="studyTyped" placeholder="Type or paste the text here" style="margin-top:8px">${esc(u.typed || '')}</textarea></details>
+      <label class="row small bold" style="gap:8px;cursor:pointer"><input type="checkbox" data-change="studyHand" ${u.hand ? 'checked' : ''} style="width:20px;height:20px"> ✍️ It's handwritten</label>
       ${imgs.length ? `<div class="row wrap" style="gap:10px">${imgs.map((im, i) => `<div style="position:relative;width:84px;height:110px;border-radius:12px;overflow:hidden;background:var(--soft)"><img src="data:${im.media_type};base64,${im.data}" alt="Page ${i + 1}" style="width:100%;height:100%;object-fit:cover">
         <button class="icon-btn" style="position:absolute;top:4px;right:4px;width:28px;height:28px;background:rgba(255,255,255,.9)" data-act="studyRmPhoto" data-i="${i}" aria-label="Remove page ${i + 1}">${ic.close(14)}</button>
         <span class="tiny bold" style="position:absolute;bottom:4px;left:6px;background:rgba(255,255,255,.9);border-radius:6px;padding:0 5px">${i + 1}</span></div>`).join('')}</div>` : ''}
-    </section>
+      ${memo ? `<span class="tiny muted">You'll see the text first, to fix any word before it's cut into parts.</span>` : ''}`;
+  if (src === 'paste') step1 = `${u.checkNote ? `<div class="card soft" style="gap:4px;padding:12px"><span class="small bold">👀 Check it against the book</span><span class="tiny">Fix any wrong word, delete what he doesn't need to learn.${memo ? ' Each line becomes one part: press Enter to cut a part, join two lines to make one part.' : ''}${/\[\?\]/.test(u.typed || '') ? ' <b>[?]</b> marks a word that couldn\'t be read.' : ''}</span></div>` : `<span class="small muted">Paste text you copied, or type it. ${memo ? 'Each line becomes one part.' : ''}</span>`}
+      <textarea class="input" id="study-typed" rows="${Math.min(16, Math.max(6, linesOf(u.typed).length + 2))}" dir="auto" maxlength="8000" data-change="studyTyped" data-input="studyTypedLive" placeholder="Paste or type the text here" style="font-size:17px;line-height:1.8">${esc(u.typed || '')}</textarea>
+      <div class="row wrap" style="gap:8px"><button class="btn sm ghost" data-act="studyPasteClip">📋 Paste</button>${u.typed ? `<button class="btn sm ghost" data-act="studyClearText">Clear</button>` : ''}</div>
+      ${memo ? `<label class="row small bold" style="gap:8px;cursor:pointer"><input type="checkbox" data-change="studyLineParts" ${u.lineParts !== false ? 'checked' : ''} style="width:20px;height:20px"> Each line is one part</label><span class="tiny muted bold" id="study-parts">${partsNote(u)}</span>` : ''}`;
+  if (src === 'link') step1 = `<span class="small muted">For a website where you can't copy the text: paste its address (in the browser, tap Share → Copy link).</span>
+      <div class="row" style="gap:8px"><input class="input grow" id="study-url" type="url" inputmode="url" placeholder="https://…" value="${esc(u.url || '')}" aria-label="Web page address"><button class="btn sm ghost" data-act="studyPasteUrl" aria-label="Paste the address">📋</button></div>
+      <button class="btn primary" data-act="studyFetchUrl">🔗 Get the text</button>
+      <span class="tiny muted">If a page doesn't work, take a screenshot and use 📷 Photo → 🖼️ Gallery.</span>`;
+  const label = src === 'link' ? '' : memo && src === 'photo' ? `📖 Read the text${imgs.length > 1 ? ` (${imgs.length} pages)` : ''}` : `✨ ${memo ? 'Prepare it to learn by heart' : 'Make my lesson cards'}${src === 'photo' && imgs.length > 1 ? ` (${imgs.length} pages)` : ''}`;
+  return `<div class="seg"><button data-act="studyMode" data-v="cards" class="${memo ? '' : 'on'}">🃏 Understand it</button><button data-act="studyMode" data-v="memorize" class="${memo ? 'on' : ''}">🧠 Learn by heart</button></div>
+    <span class="small muted" style="margin-top:-8px">${memo ? 'For poems, definitions, rules or texts you must say word for word. It gets cut into small parts, with the meaning of hard words.' : 'For lessons to understand: a short summary, flashcards and a quiz.'}</span>
+    <section class="card" style="gap:12px"><span class="bold">1. Where is the text?</span>${srcTabs}${step1}</section>
     <section class="card" style="gap:10px"><span class="bold">2. Which subject? <span class="muted small">(optional)</span></span>
       <div class="row wrap" style="gap:8px">${SUBJECTS.map(s => `<button class="pill ${u.subject === s ? 'on' : ''}" data-act="studySubject" data-v="${s}">${subjectEmoji(s)} ${s}</button>`).join('')}</div></section>
-    <button class="btn primary block" data-act="studySend">✨ ${memo ? 'Prepare it to learn by heart' : 'Make my lesson cards'}${imgs.length > 1 ? ` (${imgs.length} pages)` : ''}</button>
-    <span class="tiny muted center">The photo is read by an AI to make your cards. Only the text from the page is used, and the photo isn't saved.</span>`;
+    ${label ? `<button class="btn primary block" data-act="studySend">${label}</button>` : ''}
+    <span class="tiny muted center">Photos and pages are read by an AI. Only the school text is used, and photos aren't saved.</span>`;
 }
 
 async function resize(file) {
@@ -226,7 +242,31 @@ function startRound(ids) {
 export const studyActions = {
   studyOpen: () => { state.tab = 'study'; state.ui.study = { view: 'list' }; render(); window.scrollTo(0, 0); },
   studyBack: () => { const u = ui(); try { speechSynthesis.cancel(); } catch {} u.view = u.view === 'mpractice' ? 'memo' : (u.view === 'quiz' || (u.view === 'review' && u.fromPack)) && u.packId ? 'pack' : 'list'; if (u.view === 'memo') u.ms = null; u.fromPack = false; render(); window.scrollTo(0, 0); },
-  studyNew: el => { Object.assign(ui(), { view: 'new', imgs: [], subject: null, sending: false, typed: '', mode: el?.dataset?.mode || ui().mode || 'cards' }); render(); },
+  studyNew: el => { Object.assign(ui(), { view: 'new', imgs: [], subject: null, sending: false, typed: '', url: '', src: el?.dataset?.src || 'photo', hand: false, lineParts: true, checkNote: false, mode: el?.dataset?.mode || ui().mode || 'cards' }); render(); },
+  studySrc: el => { const u = ui(); u.typed = document.getElementById('study-typed')?.value ?? u.typed; u.url = document.getElementById('study-url')?.value ?? u.url; u.src = el.dataset.v; render(); },
+  studyHand: el => { ui().hand = el.checked; },
+  studyLineParts: el => { ui().lineParts = el.checked; const n = document.getElementById('study-parts'); if (n) n.textContent = partsNote(ui()); },
+  studyTypedLive: el => { ui().typed = el.value; const n = document.getElementById('study-parts'); if (n) n.textContent = partsNote(ui()); },
+  studyClearText: () => { Object.assign(ui(), { typed: '', checkNote: false }); render(); },
+  async studyPasteClip() {
+    try { const t = await navigator.clipboard.readText(); if (!t?.trim()) return toast('Nothing copied yet'); const u = ui(); const cur = document.getElementById('study-typed')?.value || ''; u.typed = (cur ? cur + '\n' : '') + t.trim(); render(); }
+    catch { toast('Tap and hold inside the box, then choose Paste'); document.getElementById('study-typed')?.focus(); }
+  },
+  async studyPasteUrl() {
+    try { const t = (await navigator.clipboard.readText() || '').trim(); if (t) { ui().url = t; const i = document.getElementById('study-url'); if (i) i.value = t; } else toast('Nothing copied yet'); }
+    catch { toast('Tap and hold inside the box, then choose Paste'); document.getElementById('study-url')?.focus(); }
+  },
+  async studyFetchUrl() {
+    const u = ui(); const v = (document.getElementById('study-url')?.value || '').trim(); u.url = v;
+    if (!v) return toast('Paste the web address first');
+    const url = /^https?:\/\//i.test(v) ? v : 'https://' + v;
+    u.sending = 'url'; render();
+    const r = await callFn({ mode: 'url', url });
+    u.sending = false;
+    if (r?.ok) Object.assign(u, { src: 'paste', typed: r.text, checkNote: true, lineParts: true, ...(r.title && !u.title ? { title: r.title } : {}) });
+    else if (r?.message) toast(r.message);
+    render();
+  },
   studyMode: el => { ui().mode = el.dataset.v; render(); },
   studyTyped: el => { ui().typed = el.value; },
   studySubject: el => { const u = ui(); u.subject = u.subject === el.dataset.v ? null : el.dataset.v; render(); },
@@ -240,16 +280,25 @@ export const studyActions = {
   studyRmPhoto: el => { ui().imgs.splice(+el.dataset.i, 1); render(); },
   async studySend() {
     const u = ui(); if (u.sending) return;
-    const typed = (document.getElementById('study-typed')?.value || u.typed || '').trim();
-    if (!u.imgs?.length && typed.length < 10) return toast('Take a photo of the page, or type the text');
-    u.sending = true; render();
-    const { data, error } = await sb.functions.invoke('study-pack', { body: { images: typed ? [] : u.imgs, text: typed, subject: u.subject || '', mode: u.mode === 'memorize' ? 'memorize' : 'cards' } });
-    u.sending = false;
-    if (error) {
-      let msg = 'Could not send. Check the internet and try again.';
-      try { const j = await error.context.json(); if (j.error === 'not_configured') msg = `Study packs are not switched on yet. ${isParent() ? 'Add the Claude API key in Supabase (see the guide).' : 'Ask ' + P() + '.'}`; else if (j.message) msg = j.message; } catch {}
-      toast(msg); render(); return;
+    const memo = u.mode === 'memorize'; const src = u.src || 'photo';
+    const typed = src === 'paste' ? (document.getElementById('study-typed')?.value ?? u.typed ?? '').trim() : '';
+    if (src === 'photo' && !u.imgs?.length) return toast('Take a photo of the page first');
+    if (src === 'paste' && typed.length < 3) return toast('Paste or type the text first');
+    u.typed = typed || u.typed;
+    if (memo && src === 'photo') { // read it first, so every word can be checked before it's cut into parts
+      u.sending = 'read'; render();
+      const r = await callFn({ mode: 'read', images: u.imgs, handwritten: !!u.hand });
+      u.sending = false;
+      if (r?.ok) Object.assign(u, { src: 'paste', typed: r.text, checkNote: true, lineParts: true, imgs: [] });
+      else if (r?.message) toast(r.message);
+      render(); return;
     }
+    if (memo && /\[\?\]/.test(typed)) return toast('Fix the [?] words first (check the book).');
+    const parts = memo && u.lineParts !== false && linesOf(typed).length > 1 ? linesOf(typed) : undefined;
+    u.sending = 'make'; render();
+    const data = await callFn({ images: typed ? [] : u.imgs, text: typed, parts, subject: u.subject || '', mode: memo ? 'memorize' : 'cards' });
+    u.sending = false;
+    if (!data?.id) { render(); return; }
     if (data.mode === 'memorize') Object.assign(u, { view: 'memo', memoId: data.id, mtab: 'practice', imgs: [], typed: '' });
     else Object.assign(u, { view: 'pack', packId: data.id, tab: 'learn', imgs: [], typed: '' });
     await reload();
@@ -317,3 +366,12 @@ export const studyActions = {
     Object.assign(ui(), { view: 'list', packId: null }); await reload();
   }
 };
+
+// calls the study-pack function; shows a kind message on errors and returns null
+async function callFn(body) {
+  const { data, error } = await sb.functions.invoke('study-pack', { body });
+  if (!error) return data;
+  let msg = 'Could not send. Check the internet and try again.';
+  try { const j = await error.context.json(); if (j.error === 'not_configured') msg = `Study packs are not switched on yet. ${isParent() ? 'Add the Claude API key in Supabase (see the guide).' : 'Ask ' + P() + '.'}`; else if (j.message) msg = j.message; } catch {}
+  toast(msg); return null;
+}

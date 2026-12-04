@@ -141,7 +141,8 @@ export function memoView() {
       ${cs.flatMap((c, ci) => (c.words || []).map((w, k) => `<div class="list-item" style="align-items:flex-start;background:var(--soft)"><span class="grow col tight wrap-any" dir="auto"><span class="bold" style="font-size:18px">${esc(w.w)}</span><span class="small">${esc(w.m)}</span>${w.en ? `<span class="tiny muted">${esc(w.en)}</span>` : ''}</span>
         <button class="icon-btn" style="background:#fff;width:36px;height:36px;flex-shrink:0" data-act="memoSpeakWord" data-c="${ci}" data-w="${esc(w.w)}" aria-label="Listen">🔊</button></div>`)).join('')}</section>` : ''}
     ${!m.enriching ? `<button class="btn ghost sm" style="align-self:center" data-act="memoImprove">✨ Redo ${m.language === 'ar' ? 'tashkeel and ' : ''}meanings</button>` : ''}`;
-  if (tab === 'text') body = `<section class="card" style="gap:10px"><div class="row between"><span class="h3">The whole text</span><button class="btn sm ghost" data-act="memoSpeakText" data-what="all">🔊 Listen</button></div>
+  if (tab === 'text' && ui().parts) body = partsEditor(m);
+  else if (tab === 'text') body = `${isParent() ? `<button class="btn ghost block" data-act="memoPartsOpen">🧩 Fix the text and parts</button>` : ''}<section class="card" style="gap:10px"><div class="row between"><span class="h3">The whole text</span><button class="btn sm ghost" data-act="memoSpeakText" data-what="all">🔊 Listen</button></div>
       ${tashkeelToggle(m)}
       ${cs.map((c, i) => ui().editPart === i ? editor(m, i) : `<div class="row" style="gap:10px;align-items:flex-start"><span class="tag" style="flex-shrink:0">${i + 1}</span><span class="grow wrap-any" dir="auto" style="font-size:18px;line-height:1.9">${marked(m, i)}${c.vm ? ' <span class="tag" style="font-size:11px">' + (vmSame(c) ? '✏️ ' : '🔊 ') + esc(P()) + '</span>' : ''}</span>
         ${isParent() && m.language === 'ar' ? `<button class="icon-btn" style="background:var(--soft);width:36px;height:36px;flex-shrink:0" data-act="memoEditPart" data-c="${i}" aria-label="Edit the tashkeel of part ${i + 1}">✏️</button>` : ''}</div>`).join('')}
@@ -321,6 +322,24 @@ async function saveRec(missed = 0) {
   toast(`Sent to ${P()} 🎧`);
 }
 
+// ───────── fixing the text and the parts (Dad) ─────────
+// Each box is one part. Enter inside a box cuts it in two; ⬆️ joins it with the part above; 🗑 deletes it.
+// Parts whose words didn't change keep their progress, tashkeel, meanings and Dad's recording.
+function partsEditor(m) {
+  const list = ui().parts;
+  return `<section class="card" style="gap:12px"><span class="h3">🧩 Fix the text and parts</span>
+    <span class="tiny muted">Fix any wrong word. Press Enter inside a part to cut it in two. ⬆️ joins a part with the one above, 🗑 deletes it.</span>
+    ${list.map((p, i) => `<div class="col" style="gap:6px;background:var(--soft);border-radius:14px;padding:10px">
+      <div class="row between"><span class="tag">${i + 1}${p.o != null && p.t === (m.chunks[p.o] || {}).t ? '' : ' · new'}</span><span class="row" style="gap:6px">
+        ${i > 0 ? `<button class="icon-btn" style="background:#fff;width:34px;height:34px" data-act="memoPartJoin" data-c="${i}" aria-label="Join part ${i + 1} with part ${i}">⬆️</button>` : ''}
+        <button class="icon-btn" style="background:#fff;width:34px;height:34px" data-act="memoPartDel" data-c="${i}" aria-label="Delete part ${i + 1}">🗑</button></span></div>
+      <textarea class="input mp-t" data-c="${i}" rows="${Math.max(2, Math.ceil(p.t.length / 34))}" dir="auto" maxlength="600" style="font-size:18px;line-height:1.8">${esc(p.t)}</textarea></div>`).join('')}
+    <button class="btn ghost" data-act="memoPartAdd">+ Add a part</button>
+    <div class="row" style="gap:8px"><button class="btn primary grow" data-act="memoPartsSave">Save</button><button class="btn ghost" data-act="memoPartsCancel">Cancel</button></div>
+    <span class="tiny muted">Changed or new parts start again from step 1, and get new tashkeel and meanings.</span></section>`;
+}
+const grabParts = () => { const list = ui().parts; document.querySelectorAll('.mp-t').forEach(t => { const p = list[+t.dataset.c]; if (p) p.t = t.value; }); return list; };
+
 // ───────── saving progress ─────────
 async function saveProgress(m, patch = {}) {
   await sb.from('memo_texts').update({ progress: m.progress, ...patch }).eq('id', m.id);
@@ -329,8 +348,8 @@ const event = (m, kind, chunk = null) => sb.from('memo_events').insert({ family_
 function reviewDue(m, k) { let d = addDays(today(), REVIEW[Math.min(k, REVIEW.length - 1)]); if (m.test_date && m.test_date > today() && d >= m.test_date) d = addDays(m.test_date, -1) > today() ? addDays(m.test_date, -1) : addDays(today(), 1); return d; }
 
 export const memoActions = {
-  memoOpen: el => { Object.assign(ui(), { view: 'memo', memoId: el.dataset.m, mtab: 'practice', word: null }); render(); window.scrollTo(0, 0); },
-  memoTab: el => { ui().mtab = el.dataset.v; ui().word = null; render(); if (el.dataset.v === 'record' && isParent()) memoActions.memoLoadRecs(); },
+  memoOpen: el => { Object.assign(ui(), { view: 'memo', parts: null, memoId: el.dataset.m, mtab: 'practice', word: null }); render(); window.scrollTo(0, 0); },
+  memoTab: el => { ui().mtab = el.dataset.v; ui().word = null; ui().parts = null; render(); if (el.dataset.v === 'record' && isParent()) memoActions.memoLoadRecs(); },
   async memoWord(el) {
     const u = ui(); const m = memo(u.memoId); const ci = +el.dataset.c; const w = el.dataset.w;
     u.word = { m: m.id, c: ci, w, d: el.textContent, loading: false }; render();
@@ -366,6 +385,34 @@ export const memoActions = {
     const cs = m.chunks.map((c, k) => { if (k !== i) return c; const { vm, ...rest } = c; return rest; });
     await run(sb.from('memo_texts').update({ chunks: cs }).eq('id', m.id), 'Back to the AI version');
     m.chunks = cs; ui().editPart = null; await reload();
+  },
+  memoPartsOpen: () => { const m = memo(ui().memoId); if (!m) return; ui().parts = m.chunks.map((c, i) => ({ t: c.t, o: i })); ui().editPart = null; render(); },
+  memoPartsCancel: () => { ui().parts = null; render(); },
+  memoPartJoin: el => { const l = grabParts(); const i = +el.dataset.c; l[i - 1] = { t: (l[i - 1].t.trim() + ' ' + l[i].t.trim()).trim(), o: null }; l.splice(i, 1); render(); },
+  memoPartDel: el => { const l = grabParts(); const i = +el.dataset.c; if (l.length <= 1) return toast('A text needs at least one part'); const gone = l[i]; l.splice(i, 1); render(); toast(`Part ${i + 1} deleted (not saved yet)`); void gone; },
+  memoPartAdd: () => { grabParts().push({ t: '', o: null }); render(); setTimeout(() => { const all = document.querySelectorAll('.mp-t'); all[all.length - 1]?.focus(); }, 50); },
+  async memoPartsSave() {
+    const m = memo(ui().memoId); if (!m) return;
+    // a box with line breaks becomes several parts
+    const list = grabParts().flatMap(p => { const ls = p.t.split(/\n+/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean); return ls.length === 1 ? [{ t: ls[0], o: p.o }] : ls.map(t => ({ t, o: null })); });
+    if (!list.length) return toast('A text needs at least one part');
+    if (list.length > 40) return toast('Up to 40 parts. Join some short ones.');
+    const old = m.chunks || []; const prog0 = m.progress || {}; const audio0 = m.dad_audio || {};
+    const chunks = [], progress = {}, audio = {}; let changed = false;
+    list.forEach((p, i) => {
+      const c = p.o != null ? old[p.o] : null;
+      if (c && c.t === p.t) { chunks.push(c); if (prog0[p.o]) progress[i] = prog0[p.o]; if (audio0[p.o]) audio[i] = audio0[p.o]; if (p.o !== i) changed = changed || false; }
+      else { changed = true; const src = c || old.find(x => x.t && p.t.includes(x.t)); chunks.push({ t: p.t, words: ((c || src)?.words || []).filter(w => p.t.includes(w.w)) }); }
+    });
+    const same = !changed && chunks.length === old.length && chunks.every((c, i) => c === old[i]);
+    if (same) { ui().parts = null; return render(); }
+    const kept = new Set(Object.values(audio)); const dropped = Object.values(audio0).filter(x => !kept.has(x));
+    const ok = await run(sb.from('memo_texts').update({ chunks, progress, dad_audio: audio, full_text: chunks.map(c => c.t).join('\n') }).eq('id', m.id), 'Saved ✓');
+    if (ok === false) return;
+    if (dropped.length) sb.storage.from('recitations').remove(dropped).then(() => {}, () => {});
+    ui().parts = null;
+    if (changed) { await sb.functions.invoke('study-pack', { body: { mode: 'enrich', memo_id: m.id } }).then(() => {}, () => {}); toast('Saved ✓ Adding tashkeel and meanings for the changed parts…'); }
+    await reload();
   },
   memoTashkeel: el => { try { localStorage.setItem('brave-full-tashkeel-' + ui().memoId, el.dataset.v); } catch {} render(); },
   async memoImprove() {

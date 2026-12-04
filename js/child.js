@@ -127,12 +127,14 @@ function braveStepBlock(l, cur, practice = false) {
     const msg = { done: `Done today! +30 points`, tried: `You tried. That was brave! +10 points`, not: `Tomorrow is a fresh start.` }[att.result];
     action = `<div class="row" style="background:#fff;border-radius:14px;padding:10px 12px">${att.result === 'not' ? ic.sun(20, 'var(--sun-ink)') : ic.star(20)}<span class="small bold">${msg}</span></div>`;
   }
-  const dots = Array.from({ length: Math.max(3, done) }, (_, i) => `<span style="width:26px;height:8px;border-radius:999px;background:${i < done ? 'var(--primary)' : '#C5CDF5'}"></span>`).join('');
+  // at most 8 dashes; they shrink to fit so the count always stays inside the card
+  const nDots = Math.min(8, Math.max(3, done));
+  const dots = Array.from({ length: nDots }, (_, i) => `<span style="flex:1 1 0;min-width:6px;max-width:26px;height:8px;border-radius:999px;background:${i < done ? 'var(--primary)' : '#C5CDF5'}"></span>`).join('');
   return `<div class="card tint" style="padding:16px;box-shadow:none">
     <div class="row"><div class="rung" style="padding:0"><div class="dot now">${l.kind === 'school' ? ic.car(22, '#fff') : ic.flag(22, '#fff')}</div></div>
       <div class="col tight"><span class="eyebrow" style="color:var(--primary)">${practice ? 'Keep it up' : "Today's brave step"}</span>
       <span class="display" style="font-size:19px">${practice ? 'Top' : 'Camp ' + cur.position} · ${esc(fillP(cur.title))}</span></div></div>
-    <div class="row"><div class="row" style="gap:6px" aria-hidden="true">${dots}</div><span class="small muted bold">Done ${done} time${done === 1 ? '' : 's'}</span></div>
+    <div class="row" style="gap:10px;min-width:0"><div class="row grow" style="gap:6px;min-width:0" aria-hidden="true">${dots}</div><span class="small muted bold" style="white-space:nowrap;flex-shrink:0">Done ${done} time${done === 1 ? '' : 's'}</span></div>
     ${action}
   </div>`;
 }

@@ -1,7 +1,7 @@
 import {
   sb, state, esc, APP_VERSION, paths, summitFor, P, fillP, kid, today, mondayOf, addDays, greeting, sum, render, toast, openModal, closeModal, run,
   ladder, stepsOf, currentStep, attemptsOf, todaysAttempt, mystery, summit, secretFor, eventsOn, earnedOn,
-  attendanceOn, takenThisWeek, logsFor, routineMissions, PARTS, currentPart, stepWindow, appliesOn, isWeekend, behaviourMissions, heartsToday, schoolStreak, scheduleReload, loadAll
+  attendanceOn, offIcon, takenThisWeek, logsFor, routineMissions, PARTS, currentPart, stepWindow, appliesOn, isWeekend, behaviourMissions, heartsToday, schoolStreak, scheduleReload, loadAll
   , cleanUrl, wishLink
 } from './core.js';
 import { ic } from './icons.js';
@@ -213,7 +213,8 @@ function missionsCard() {
     return `<div class="list-item"><span class="ico" style="background:var(--teal-soft)">${ic.heart(20, 'var(--teal)')}</span>
       <span class="grow col tight"><span class="bold">${esc(m.title)}</span><span class="small muted">${ok} of ${m.checkins} check-ins · +${m.points} each</span></span></div>`;
   }).join('');
-  const school = isWeekend(t) ? '' : `<div class="list-item"><span class="ico" style="background:var(--primary-soft)">${ic.school(20, 'var(--primary)')}</span>
+  const school = isWeekend(t) ? '' : att?.status === 'off' ? `<div class="list-item"><span class="ico" style="background:var(--teal-soft);font-size:20px">${offIcon(att.reason)}</span>
+    <span class="grow col tight"><span class="bold">No school today</span><span class="small muted">${esc(att.reason)} · your streak is safe</span></span></div>` : `<div class="list-item"><span class="ico" style="background:var(--primary-soft)">${ic.school(20, 'var(--primary)')}</span>
     <span class="grow col tight"><span class="bold">Made it to school</span><span class="small muted">${att ? (att.status === 'went' ? 'Yes! +20' : att.status === 'partly' ? 'Part of the day +10' : 'Fresh start tomorrow') : `${esc(P())} confirms · +20`}</span></span></div>`;
   return `<section class="col" style="gap:10px">
     <h2 class="h2">Today's missions</h2>
@@ -328,7 +329,7 @@ function tonight() {
     </section>
     <section class="card glass" style="flex-direction:row;align-items:center">
       <div class="col grow"><span class="small bold">School streak: ${streak} day${streak === 1 ? '' : 's'}</span>
-        <div class="row" style="gap:6px">${week.map(({ d, a }) => `<span style="width:40px;height:26px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;${a?.status === 'went' ? 'background:var(--sun);color:var(--ink)' : a?.status === 'partly' ? 'background:#FFD27A;color:var(--ink)' : 'background:rgba(255,255,255,.14);color:#C9D2FF'}">${new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short' })}</span>`).join('')}</div></div>
+        <div class="row" style="gap:6px">${week.map(({ d, a }) => `<span style="width:40px;height:26px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;${a?.status === 'went' ? 'background:var(--sun);color:var(--ink)' : a?.status === 'partly' ? 'background:#FFD27A;color:var(--ink)' : a?.status === 'off' ? 'background:rgba(93,214,196,.35);color:#fff' : 'background:rgba(255,255,255,.14);color:#C9D2FF'}" title="${a?.status === 'off' ? esc(a.reason) : ''}">${new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short' })}</span>`).join('')}</div></div>
       <span class="tiny bold" style="color:#C9D2FF;max-width:84px;text-align:right">Full week = +50 bonus</span>
     </section>
     <div class="col"><span class="bold">What are you most proud of today?</span>

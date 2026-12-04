@@ -32,7 +32,8 @@ function stats(from, to) {
   const ev = state.d.events.filter(e => inR(localDay(e.created_at)));
   const earned = ev.filter(e => e.points > 0);
   const att = state.d.attendance.filter(a => inR(a.day));
-  const schoolDays = days.filter(d => !isWeekend(d) && d <= today());
+  const offDays = att.filter(a => a.status === 'off' && !isWeekend(a.day));
+  const schoolDays = days.filter(d => !isWeekend(d) && d <= today() && !offDays.some(a => a.day === d)); // days off with a reason don't count
   const attempts = state.d.attempts.filter(a => inR(a.attempt_date));
   const rated = attempts.filter(a => a.fear_before != null);
   const both = attempts.filter(a => a.fear_before != null && a.fear_after != null);
@@ -59,7 +60,7 @@ function stats(from, to) {
   return {
     from, to, days, ev, earned, points: earned.reduce((s, e) => s + e.points, 0), spent: -ev.filter(e => e.points < 0).reduce((s, e) => s + e.points, 0),
     activeDays: new Set(earned.map(e => localDay(e.created_at))).size,
-    att, schoolDays, full: att.filter(a => a.status === 'went').length, part: att.filter(a => a.status === 'partly').length, home: att.filter(a => a.status === 'no').length,
+    att, schoolDays, full: att.filter(a => a.status === 'went').length, part: att.filter(a => a.status === 'partly').length, home: att.filter(a => a.status === 'no').length, offDays,
     attempts, done: attempts.filter(a => a.result === 'done').length, tried: attempts.filter(a => a.result === 'tried').length,
     fearBefore: avg(rated.map(a => a.fear_before)), fearDrop: avg(both.map(a => a.fear_before - a.fear_after)), camps,
     routine, routinePct: pct(rDone, rExp), rDone, rExp,
@@ -126,11 +127,11 @@ function schoolStrip(s) {
   const W = perRow * (cell + gap), H = rows * (cell + gap + 14);
   return `<svg class="rp-svg" viewBox="0 0 ${Math.max(W, 200)} ${H}" style="max-width:${Math.max(W, 200) * 1.1}px" role="img" aria-label="School days">
     ${days.map((d, i) => { const a = s.att.find(x => x.day === d); const x = (i % perRow) * (cell + gap), y = Math.floor(i / perRow) * (cell + gap + 14);
-      const fill = a?.status === 'went' ? C.sun : a?.status === 'partly' ? C.sunSoft : a?.status === 'no' ? C.line : '#fff';
+      const fill = a?.status === 'went' ? C.sun : a?.status === 'partly' ? C.sunSoft : a?.status === 'off' ? C.tealSoft : a?.status === 'no' ? C.line : '#fff';
       return `<rect x="${x}" y="${y}" width="${cell}" height="${cell}" rx="8" fill="${fill}" stroke="${a ? fill : C.line}" stroke-width="1.5" ${!a && d <= today() ? 'stroke-dasharray="3 3"' : ''}/>
         <text x="${x + cell / 2}" y="${y + cell / 2 + 4}" text-anchor="middle" font-size="12" font-weight="800" fill="${a?.status === 'no' || !a ? C.muted : C.ink}">${fmtD(d, { day: 'numeric' })}</text>
         <text x="${x + cell / 2}" y="${y + cell + 12}" text-anchor="middle" font-size="10" fill="${C.muted}">${dow(d)}</text>`; }).join('')}
-  </svg>${legend([[C.sun, 'Full day'], [C.sunSoft, 'Part of day'], [C.line, 'At home'], ['#fff', 'Not recorded']])}`;
+  </svg>${legend([[C.sun, 'Full day'], [C.sunSoft, 'Part of day'], [C.line, 'At home'], ...(s.offDays?.length ? [[C.tealSoft, 'Day off (holiday…)']] : []), ['#fff', 'Not recorded']])}`;
 }
 const legend = items => `<div class="rp-legend">${items.map(([c, t]) => `<span><i style="background:${c};${c === '#fff' ? `border:1.5px dashed ${C.line}` : ''}"></i>${t}</span>`).join('')}</div>`;
 
@@ -244,7 +245,8 @@ function narrative(P0) {
     const sp = st => pct(st.full + st.part, st.schoolDays.length);
     let t = `<b>School.</b> Out of ${plural(s.schoolDays.length, 'school day')}, ${k} went for ${plural(s.full, 'full day')}${s.part ? ` and ${plural(s.part, 'part day')}` : ''}.`;
     if (p && p.schoolDays.length && q.schoolDays.length) { const c = change(sp(q), sp(p), { pctPoints: true, unit: '%' }); if (c && c.dir !== 'same') t += ` The share of school days he attended went ${vs(c, sp(p), sp(q), x => x + '%')}.`; }
-    const unrec = s.schoolDays.length - s.att.filter(a => !isWeekend(a.day)).length; if (unrec > 0) t += ` (${plural(unrec, 'day')} not recorded.)`;
+    const unrec = s.schoolDays.length - s.att.filter(a => !isWeekend(a.day) && a.status !== 'off').length; if (unrec > 0) t += ` (${plural(unrec, 'day')} not recorded.)`;
+    if (s.offDays.length) t += ` ${plural(s.offDays.length, 'day')} off with a reason (${[...new Set(s.offDays.map(a => a.reason))].join(', ')}) ${s.offDays.length === 1 ? 'is' : 'are'} not counted.`;
     out.push(t);
   }
 

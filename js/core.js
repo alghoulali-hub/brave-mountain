@@ -4,7 +4,7 @@ export const sb = window.supabase.createClient(cfg.url, cfg.key, {
   auth: { persistSession: true, autoRefreshToken: true, storageKey: 'brave-auth' }
 });
 export const KID_DOMAIN = 'kids.brave-family.app';
-export const APP_VERSION = '3.7 · 2 Dec';
+export const APP_VERSION = '3.8 · 4 Dec';
 
 export const state = {
   session: null,
@@ -175,6 +175,8 @@ export function summit() { const s = state.d.gifts.filter(g => g.kind === 'summi
 export function secretFor(g) { return g ? state.d.secrets.find(s => s.gift_id === g.id) : null; }
 export function eventsOn(dateStr) { return state.d.events.filter(e => localDay(e.created_at) === dateStr); }
 export function earnedOn(dateStr) { return sum(eventsOn(dateStr).filter(e => e.points > 0), e => e.points); }
+export const OFF_REASONS = [['Public holiday', '🏖️'], ['School closed', '🏫'], ['Sick', '🤒'], ['Family reason', '👪']];
+export const offIcon = r => (OFF_REASONS.find(([n]) => n === r) || [0, '📝'])[1];
 export function attendanceOn(dateStr) { return state.d.attendance.find(a => a.day === dateStr) || null; }
 export function logsFor(mission, dateStr = today()) { return state.d.logs.filter(l => l.mission_id === mission.id && l.log_date === dateStr); }
 export function routineMissions(part) { return state.d.missions.filter(m => m.kind === 'routine' && m.active && (!part || (m.part || 'morning') === part)); }
@@ -216,7 +218,8 @@ export function childProfile() { return state.d.profiles.find(p => p.role === 'c
 export function heartsToday() { const t = today(); return state.d.hearts.filter(h => localDay(h.created_at) === t); }
 export function schoolStreak() {
   // consecutive weekdays (latest first) marked 'went'
-  const days = state.d.attendance.filter(a => new Date(a.day + 'T12:00:00').getDay() % 6 !== 0).sort((a, b) => b.day.localeCompare(a.day));
+  // days off with a reason (holiday, school closed…) are skipped: they don't break the streak
+  const days = state.d.attendance.filter(a => a.status !== 'off' && new Date(a.day + 'T12:00:00').getDay() % 6 !== 0).sort((a, b) => b.day.localeCompare(a.day));
   let n = 0; for (const a of days) { if (a.status === 'went') n++; else break; } return n;
 }
 

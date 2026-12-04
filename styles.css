@@ -198,3 +198,10 @@ details > summary { list-style: none; } details > summary::-webkit-details-summa
 .voice-on { background: var(--primary) !important; color: #fff !important; border-color: var(--primary) !important; animation: voice-pulse 1.2s ease-in-out infinite; }
 @keyframes voice-pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(58,79,216,.35); } 50% { box-shadow: 0 0 0 6px rgba(58,79,216,0); } }
 @media (prefers-reduced-motion: reduce) { .voice-on { animation: none; } }
+
+/* foldable sections (Dad's Today) */
+.fold > section > :first-child { cursor: pointer; position: relative; padding-right: 26px; -webkit-tap-highlight-color: transparent; }
+.fold > section > :first-child::after { content: ''; position: absolute; right: 4px; top: 50%; width: 8px; height: 8px; border-right: 2.5px solid var(--muted); border-bottom: 2.5px solid var(--muted); transform: translateY(-70%) rotate(45deg); transition: transform .2s; }
+.fold.closed > section > :first-child::after { transform: translateY(-40%) rotate(-45deg); }
+.fold.closed > section > :not(:first-child) { display: none; }
+.fold.closed > section { gap: 0; }

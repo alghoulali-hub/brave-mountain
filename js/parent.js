@@ -1,7 +1,7 @@
 import {
   sb, state, esc, APP_VERSION, paths, summitFor, P, fillP, kid, today, mondayOf, addDays, localDay, sum, render, toast, openModal, closeModal, run, friendly,
   ladder, stepsOf, currentStep, attemptsOf, todaysAttempt, readiness, mystery, summit, secretFor, eventsOn, earnedOn,
-  attendanceOn, logsFor, routineMissions, PARTS, currentPart, appliesOn, isWeekend, partTimes, behaviourMissions, childProfile, heartsToday, loadAll, KID_DOMAIN, uid
+  attendanceOn, OFF_REASONS, offIcon, logsFor, routineMissions, PARTS, currentPart, appliesOn, isWeekend, partTimes, behaviourMissions, childProfile, heartsToday, loadAll, KID_DOMAIN, uid
   , wishLink
 } from './core.js';
 import { ic } from './icons.js';
@@ -121,30 +121,30 @@ function todayTab() {
     ${isToday && state.ui.push && state.ui.push !== 'on' ? pushCard('parent') : ''}
     ${confirmCards}
     <section class="card">${isWeekend(t) && !att ? `<div class="row" style="gap:10px">${ic.sun(20, 'var(--sun-ink)')}<span class="h3">Weekend · no school</span></div>` : `<span class="h3">School ${isToday ? 'today' : 'that day'}</span>
-      <div class="grid3">${[['went', 'Went', '+20'], ['partly', 'Part of day', '+10'], ['no', "Didn't go", '0']].map(([v, l, p]) =>
-        `<button class="choice ${att?.status === v ? 'on' : ''}" data-act="setSchool" data-v="${v}" aria-pressed="${att?.status === v}"><span>${l}</span><span class="tiny">${p}</span></button>`).join('')}</div>
-      ${att?.status === 'no' ? `<span class="small muted bold">No points lost. Tomorrow is a fresh start.</span>` : ''}`}
+      <div class="grid3">${[['went', 'Went', '+20'], ['partly', 'Part of day', '+10'], ['no', "Didn't go", '0']].map(([v, l, p]) => { const on = att?.status === v || (v === 'no' && (att?.status === 'off' || ui().schoolWhy === t));
+        return `<button class="choice ${on ? 'on' : ''}" data-act="setSchool" data-v="${v}" aria-pressed="${on}"><span>${l}</span><span class="tiny">${p}</span></button>`; }).join('')}</div>
+      ${att?.status === 'no' || att?.status === 'off' || ui().schoolWhy === t ? schoolWhy(att) : ''}`}
       <div class="divider"></div><span class="h3">Brave steps</span>${recordRows}
     </section>
-    ${behaviour ? `<section class="card">${behaviour}</section>` : ''}
-    ${parentHomeworkCard(t)}
-    ${parentFoodCard(t)}
-    <section class="card"><div class="row between"><span class="h3">Routines</span>${pendingLogs.length > 1 ? `<button class="btn sm teal" data-act="approveAll">Approve all</button>` : ''}</div>
-      ${pendingLogs.length ? `<span class="tiny muted">Tap ✕ if a ticked step isn't done yet. ${esc(kid())} gets a gentle "not yet" and can tick it again later.</span>` : ''}${routineRows || '<span class="small muted">No routine steps</span>'}</section>
-    <section class="col"><span class="h3">Quick bonus</span>
+    ${behaviour ? fold('behaviour', `<section class="card"><div class="row between"><span class="h3">Behaviour goals</span></div>${behaviour}</section>`) : ''}
+    ${fold('homework', parentHomeworkCard(t))}
+    ${fold('food', parentFoodCard(t))}
+    ${fold('routines', `<section class="card"><div class="row between"><span class="h3">Routines${pendingLogs.length ? ` <span class="tag primary" style="background:var(--primary);color:#fff;font-size:11px">${pendingLogs.length} to check</span>` : ''}</span>${pendingLogs.length > 1 ? `<button class="btn sm teal" data-act="approveAll">Approve all</button>` : ''}</div>
+      ${pendingLogs.length ? `<span class="tiny muted">Tap ✕ if a ticked step isn't done yet. ${esc(kid())} gets a gentle "not yet" and can tick it again later.</span>` : ''}${routineRows || '<span class="small muted">No routine steps</span>'}</section>`)}
+    ${fold('bonus', `<section class="col"><span class="h3">Quick bonus</span>
       <div class="grid2">${[['Brave moment', 10], ['Calmed down', 5], ['Kind act', 5], ['Tried something hard', 5]].map(([l, p]) =>
         `<button class="card" style="border:none;flex-direction:row;align-items:center;justify-content:space-between;padding:14px" data-act="bonus" data-r="${l}" data-p="${p}"><span class="bold small" style="text-align:left">${l}</span><span class="tag primary" style="background:var(--primary);color:#fff">+${p}</span></button>`).join('')}</div>
       <div class="row"><input class="input grow" id="bonus-reason" placeholder="Other reason…" aria-label="Bonus reason"><input class="input" id="bonus-pts" type="number" inputmode="numeric" value="5" min="1" max="50" style="width:76px" aria-label="Points"><button class="btn sm primary" data-act="bonusCustom">Give</button></div>
-    </section>
+    </section>`)}
     ${!isToday ? '' : `${claimed.length ? `<section class="card tint" style="box-shadow:none"><span class="h3">Prize requests</span><span class="small muted">${esc(kid())} spent his points on these. Say yes, and it waits in his "My prizes" until he uses it. Say no, and his points come back.</span>
       ${claimed.map(r => `<div class="col" style="gap:6px"><span class="small bold">${esc(fillP(r.name))} · ${r.price} pts</span>
         <div class="grid2"><button class="btn sm teal" data-act="acceptPrize" data-r="${r.id}">Yes, accept</button><button class="btn sm ghost" data-act="declinePrize" data-r="${r.id}">Not now (refund)</button></div></div>`).join('')}</section>` : ''}
     ${readyPrizes.length ? `<section class="card"><span class="h3">Prizes ready to use</span><span class="small muted">Tap "Used" when he has had it. It then disappears from his list.</span>
       ${readyPrizes.map(r => `<div class="row"><span style="font-size:20px" aria-hidden="true">🎟️</span><span class="grow small bold">${esc(fillP(r.name))}</span><button class="btn sm primary" data-act="markUsed" data-r="${r.id}">Used</button></div>`).join('')}</section>` : ''}
-    <section class="card"><div class="row between"><span class="h3">Heart check-ins</span><span class="small muted bold">${sentToday} of ${plan} today</span></div>
+    ${fold('hearts', `<section class="card"><div class="row between"><span class="h3">Heart check-ins</span><span class="small muted bold">${sentToday} of ${plan} today</span></div>
       <span class="small muted">${kidReplies ? `${esc(kid())} sent ${kidReplies} heart${kidReplies === 1 ? '' : 's'} back today.` : `Send a heart at the planned times (e.g. break). ${esc(kid())} can reply.`}</span>
-      <button class="btn ghost" data-act="sendHeart" ${sentToday >= plan ? 'disabled' : ''}>${ic.heart(18)} ${sentToday >= plan ? "Today's hearts are sent" : 'Send a heart'}</button></section>
-    <section class="card soft"><span class="eyebrow" style="color:var(--primary)">Say it today</span><span class="display" style="font-size:18px;font-weight:700;line-height:1.35">"${esc(state.family.supportive_phrase)}"</span><span class="small muted">Accept the feeling, and show you trust him to cope.</span></section>`}`;
+      <button class="btn ghost" data-act="sendHeart" ${sentToday >= plan ? 'disabled' : ''}>${ic.heart(18)} ${sentToday >= plan ? "Today's hearts are sent" : 'Send a heart'}</button></section>`)}
+    ${fold('phrase', `<section class="card soft"><span class="eyebrow" style="color:var(--primary)">Say it today</span><span class="display" style="font-size:18px;font-weight:700;line-height:1.35">"${esc(state.family.supportive_phrase)}"</span><span class="small muted">Accept the feeling, and show you trust him to cope.</span></section>`)}`}`;
 }
 
 // ───────── Plan ─────────
@@ -243,7 +243,7 @@ function progressTab() {
     const dt = new Date(y, mo, d); const dow = dt.getDay(); if (dow === 0 || dow === 6) continue;
     const ds = `${y}-${String(mo + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
     const a = attendanceOn(ds); const isToday = ds === today();
-    const style = a?.status === 'went' ? 'background:var(--sun);border-color:var(--sun)' : a?.status === 'partly' ? 'background:#FFD27A;border-color:#FFD27A' : a?.status === 'no' ? 'background:var(--line);border-color:var(--line);color:var(--muted)' : isToday ? 'border-color:var(--primary);color:var(--primary)' : 'color:var(--muted)';
+    const style = a?.status === 'went' ? 'background:var(--sun);border-color:var(--sun)' : a?.status === 'partly' ? 'background:#FFD27A;border-color:#FFD27A' : a?.status === 'off' ? 'background:var(--teal-soft);border-color:var(--teal-soft);color:var(--teal)' : a?.status === 'no' ? 'background:var(--line);border-color:var(--line);color:var(--muted)' : isToday ? 'border-color:var(--primary);color:var(--primary)' : 'color:var(--muted)';
     cells += `<span style="${style}">${d}</span>`;
   }
   const buckets = { Mornings: 0, Afternoons: 0, Evenings: 0 };
@@ -270,7 +270,7 @@ function reportText() {
   const att = state.d.attendance.filter(a => a.day >= from);
   const attempts = state.d.attempts.filter(a => a.attempt_date >= from);
   const lines = [`${kid()}'s Brave Mountain report (last ${days} days, to ${today()})`, '',
-    `School: ${att.filter(a => a.status === 'went').length} full days, ${att.filter(a => a.status === 'partly').length} part days, ${att.filter(a => a.status === 'no').length} at home.`];
+    `School: ${att.filter(a => a.status === 'went').length} full days, ${att.filter(a => a.status === 'partly').length} part days, ${att.filter(a => a.status === 'no').length} at home${att.some(a => a.status === 'off') ? `, ${att.filter(a => a.status === 'off').length} days off (${[...new Set(att.filter(a => a.status === 'off').map(a => a.reason))].join(', ')})` : ''}.`];
   paths().forEach(l => { const s = currentStep(l); lines.push(`${l.title}: ${s ? `Camp ${s.position} – ${fillP(s.title)}` : 'top reached'}`); });
   lines.push('', 'Brave steps (date · step · fear before/after · result):');
   attempts.forEach(a => { const s = state.d.steps.find(x => x.id === a.step_id); lines.push(`${a.attempt_date} · Camp ${s?.position} ${fillP(s?.title)} · ${a.fear_before ?? '-'}/${a.fear_after ?? '-'} · ${a.result || 'pending'}`); });
@@ -501,7 +501,19 @@ export const parentActions = {
   async setResult(el) { await run(sb.from('brave_attempts').update({ result: el.dataset.v }).eq('id', el.dataset.att), el.dataset.v === 'not' ? 'Saved. Fresh start tomorrow.' : 'Points sent to ' + kid()); await reload(); },
   async recordStep(el) { await run(sb.from('brave_attempts').insert({ family_id: fam(), step_id: el.dataset.step, attempt_date: selDay(), result: el.dataset.v }), 'Saved'); await reload(); },
   pickDay: el => { ui().day = el.dataset.v; render(); window.scrollTo(0, 0); },
-  async setSchool(el) { await run(sb.from('attendance').upsert({ family_id: fam(), day: selDay(), status: el.dataset.v }), 'Saved'); await reload(); },
+  async setSchool(el) {
+    const v = el.dataset.v;
+    if (v === 'no') { ui().schoolWhy = selDay(); render(); return; } // ask why first, then save
+    ui().schoolWhy = null;
+    await run(sb.from('attendance').upsert({ family_id: fam(), day: selDay(), status: v, reason: null }), 'Saved'); await reload();
+  },
+  async schoolWhy(el) {
+    let r = el.dataset.r;
+    if (r === 'other') { r = (document.getElementById('why-other')?.value || '').trim().slice(0, 80); if (!r) return toast('Write the reason first.'); }
+    const status = r === 'none' ? 'no' : 'off';
+    await run(sb.from('attendance').upsert({ family_id: fam(), day: selDay(), status, reason: status === 'off' ? r : null }), status === 'off' ? 'Day off saved ✓' : 'Saved');
+    ui().schoolWhy = null; await reload();
+  },
   async cycleSlot(el) {
     const m = state.d.missions.find(x => x.id === el.dataset.m); const slot = +el.dataset.slot;
     const l = logsFor(m, selDay()).find(x => x.slot === slot);
@@ -731,3 +743,25 @@ export const parentActions = {
   async makeInvite() { const { data, error } = await sb.rpc('make_invite'); if (error) return toast(friendly(error.message)); state.ui.invite = data; render(); },
   noop: () => {}
 };
+
+// "Didn't go": ask why. A reason (holiday, school closed…) makes it a day off that doesn't count against him.
+function schoolWhy(att) {
+  const off = att?.status === 'off';
+  const chip = (r, label, on) => `<button class="pill ${on ? 'on' : ''}" data-act="schoolWhy" data-r="${esc(r)}" aria-pressed="${on}">${label}</button>`;
+  const custom = off && !OFF_REASONS.some(([n]) => n === att.reason);
+  return `<div class="col" style="gap:8px"><span class="small bold">Why?</span>
+    <div class="row wrap" style="gap:6px">${OFF_REASONS.map(([n, e]) => chip(n, `${e} ${n}`, off && att.reason === n)).join('')}${chip('none', 'No reason', att?.status === 'no')}</div>
+    <div class="row" style="gap:6px"><input class="input grow" id="why-other" maxlength="80" placeholder="Other reason…" value="${custom ? esc(att.reason) : ''}" aria-label="Other reason"><button class="btn sm ${custom ? 'primary' : 'ghost'}" data-act="schoolWhy" data-r="other">Save</button></div>
+    <span class="small muted bold">${off ? `${offIcon(att.reason)} Day off: ${esc(att.reason)}. It doesn't count against ${esc(kid())}'s streak or attendance.` : att?.status === 'no' ? 'No points lost. Tomorrow is a fresh start.' : 'Pick a reason, or "No reason".'}</span></div>`;
+}
+
+// ───────── foldable sections on Today (closed by default; tap the title to open, remembered on this phone) ─────────
+const FOLD_KEY = 'brave-fold';
+const foldState = () => { try { return JSON.parse(localStorage.getItem(FOLD_KEY) || '{}'); } catch { return {}; } };
+function fold(key, html) { return html ? `<div class="fold ${foldState()[key] ? 'open' : 'closed'}" data-fold="${key}">${html}</div>` : ''; }
+if (typeof document !== 'undefined') document.addEventListener('click', e => {
+  const head = e.target.closest?.('.fold > section > :first-child'); if (!head || e.target.closest('button, input, a, select, textarea')) return;
+  const f = head.parentElement.parentElement; const open = f.classList.toggle('open'); f.classList.toggle('closed', !open);
+  head.setAttribute('aria-expanded', open);
+  const st = foldState(); st[f.dataset.fold] = open; try { localStorage.setItem(FOLD_KEY, JSON.stringify(st)); } catch {}
+});
